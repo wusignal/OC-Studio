@@ -26,13 +26,14 @@ sealed partial class StudioWindow
         Put(g,first);Put(g,second,1);return g;
     }
     TextBlock HintLine(string message)=>Txt(message,13,Sub,false,true);
-    FrameworkElement MessageCard(string glyph,string title,string message)
+    FrameworkElement MessageCard(string glyph,string title)
     {
         var g=Columns(38,-1);g.ColumnSpacing=10;
         Put(g,Icon(glyph,21,Accent));
         var caption=Txt(title,14,Text,true);
         Tip(caption,title);
-        Put(g,Stack(3,caption,HintLine(message)),1);
+        caption.VerticalAlignment=V.Center;
+        Put(g,caption,1);
         return Box(g,9,Canvas,10);
     }
     async Task<bool> Ask(string title,string save,StackPanel contents,Action? validate=null,
@@ -83,7 +84,7 @@ sealed partial class StudioWindow
                 PrimaryButtonStyle=(Style)Application.Current.Resources["AccentButtonStyle"]
             };
             dialog.Resources["ContentDialogMaxWidth"]=548d;
-            bool discard=false,accepted=false,submitting=false,signedConfirmed=false;
+            bool discard=false,accepted=false,submitting=false,confirmSignature=false;
             AutomationProperties.SetLiveSetting(problem,Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Assertive);
             void ClearMessage()
             {
@@ -98,25 +99,20 @@ sealed partial class StudioWindow
                 Fit();
             }
             dialogEdited=()=>{
-                if(submitting)return;
-                if(discard||signedConfirmed)ClearMessage();
-                if(signedConfirmed){signedConfirmed=false;dialog.PrimaryButtonText=save;}
+                if(!submitting&&problem.Visibility==Visibility.Visible)ClearMessage();
             };
-            async Task<bool> Submit()
+            async Task<bool> Submit(bool confirmed=false)
             {
                 if(submitting||accepted||closed||busy)return false;
                 ClearMessage();
                 try
                 {
-                    validate?.Invoke();
+                    if(!confirmed)validate?.Invoke();
                     if(saveDraft!=null)
                     {
-                        if(Signed&&!signedConfirmed)
-                        {
-                            signedConfirmed=true;Problem(SignedWarning);dialog.PrimaryButtonText="仍然"+save;
-                            return false;
-                        }
-                        signedConfirmed=false;
+                        // One native modal at a time. Close the editor before
+                        // opening a warning, retaining the live form for Cancel.
+                        if(Signed&&!confirmed){confirmSignature=true;return true;}
                         submitting=true;
                         dialog.IsPrimaryButtonEnabled=false;
                         scroll.IsEnabled=false;
@@ -161,11 +157,7 @@ sealed partial class StudioWindow
             };
             dialog.Closing+=(_,e)=>{
                 if(submitting){e.Cancel=true;return;}
-                if(!accepted&&!discard&&changed?.Invoke()==true)
-                {
-                    e.Cancel=true;discard=true;
-                    Problem("有尚未保存的修改。再次取消将放弃修改。");
-                }
+                discard=!accepted&&!confirmSignature&&changed?.Invoke()==true;
             };
             if(validate!=null)
             {
@@ -173,9 +165,26 @@ sealed partial class StudioWindow
                 accel.Invoked+=async (_,e)=>{e.Handled=true;if(await Submit())dialog.Hide();};
                 dialog.KeyboardAccelerators.Add(accel);
             }
-            dialog.Opened+=(_,_)=>{Appear(layout,0,10,232,.58f);initial?.Focus(FocusState.Programmatic);};
+            dialog.Opened+=(_,_)=>initial?.Focus(FocusState.Programmatic);
             root.SizeChanged+=Resized;
-            try{await dialog.ShowAsync();}
+            try
+            {
+                while(!closed)
+                {
+                    discard=confirmSignature=false;
+                    await ShowDialog(dialog,_=>confirmSignature||discard);
+                    if(closed||accepted)break;
+                    if(confirmSignature)
+                    {
+                        confirmSignature=false;
+                        if(await AllowSignedChange(returnToEditor:true)&&await Submit(true))break;
+                    }
+                    else if(!discard||await Decision("放弃未保存的修改？","放弃修改",cancel:"继续编辑",returnToEditor:true))break;
+                    // A cancelled warning or failed write always returns the
+                    // original controls, including group selection and draft.
+                    Fit();
+                }
+            }
             finally{root.SizeChanged-=Resized;}
             return accepted&&!closed;
         }
@@ -196,7 +205,6 @@ sealed partial class StudioWindow
             var tags=Field("角色标签",prior.Tags,"多个标签用逗号分隔",4200);
             var bio=Field("简介",prior.Bio,"写下角色的故事与设定…",64000,true);
             var fields=Stack(13,Pair(name,alias),Pair(birthday,gender),Pair(species,tags),bio);
-            if(p!=null)ToolTipService.SetToolTip(name,"修改姓名后仍会保留原有稿件和版权文件的关联。");
             Profile Read()=>prior with{Name=name.Text.Trim(),Alias=alias.Text.Trim(),Birthday=birthday.Text.Trim(),
                 Species=species.Text.Trim(),Gender=gender.Text.Trim(),Tags=tags.Text.Trim(),Bio=bio.Text};
             var initial=Read();

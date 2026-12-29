@@ -220,7 +220,7 @@ sealed partial class StudioWindow
         using var reservation=RequireWindow().ReserveChange();
         // The current session already holds all segments. Cancelling an in-progress
         // transfer still requires a fresh check of the original credential.
-        if(!await Ask("移除保护？","移除",Stack(8,HintLine("移除后，持有程序和数据库的人都能打开资料。"))))return;
+        if(!await Decision("移除保护？","移除","移除后，持有程序和资料库的人都能直接打开资料。"))return;
         await StartChange(LibraryProtection.Basic());
     }
 

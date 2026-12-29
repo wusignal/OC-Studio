@@ -12,7 +12,7 @@ namespace OCStudio.Core;
 internal static partial class PivProtection
 {
     const byte Slot=PivSlot.KeyManagement;
-    internal sealed record Identity(byte[] PublicKey,string Description);
+    internal sealed record Identity(byte[] PublicKey);
 
     // PC/SC can stall when a reader is unplugged or the Windows session changes.
     // Allow just one outstanding hardware request. A timed-out call must never
@@ -73,30 +73,27 @@ internal static partial class PivProtection
         using var session=OpenDevice(stop);
         var pub=SlotKey(session,out var policy);
         if(header!=null&&!CryptographicOperations.FixedTimeEquals(pub,header.PublicKey))
-            throw new UnauthorizedAccessException("9D 公钥与资料库不匹配。未尝试 PIN。");
+            throw new UnauthorizedAccessException("YubiKey 与资料库不匹配，未尝试 PIN。");
         if(policy is PivPinPolicy.MatchAlways or PivPinPolicy.MatchOnce)
             throw new NotSupportedException("当前 9D 槽位要求指纹验证，不支持 PIN 模式。");
-        string type;
         try
         {
             using var rsa=RSA.Create();
             rsa.ImportSubjectPublicKeyInfo(pub,out int n);
             if(n!=pub.Length||rsa.KeySize is not (2048 or 3072 or 4096))
-                throw new NotSupportedException("9D 的 RSA 密钥须为 2048、3072 或 4096 位。");
-            type="RSA "+rsa.KeySize;
+                throw new NotSupportedException("这枚 YubiKey 的 9D 密钥不受支持。");
         }
         catch(CryptographicException)
         {
             using var ec=ECDiffieHellman.Create();
             ec.ImportSubjectPublicKeyInfo(pub,out _);
-            type=Curve(ec);
+            _=Curve(ec);
         }
         stop.ThrowIfCancellationRequested();
         int? tries=null;
         try{tries=session.GetMetadata(0x80).RetriesRemaining;}catch(Exception ex) when(ex is not OutOfMemoryException){}
         if(tries==0)throw new UnauthorizedAccessException("PIV PIN 已锁定，程序未做任何重置。");
-        var hint=tries.HasValue?$"    ·    PIN 剩余 {tries} 次":"";
-        return new Identity(pub,$"9D    ·    {type}    ·    {Convert.ToHexString(SHA256.HashData(pub))[..8]}{hint}");
+        return new Identity(pub);
     },9,token);
 
     public static Task<LibraryProtection> Authenticate(LockHeader header,string pin,bool enroll,Identity seen,CancellationToken token)
@@ -108,13 +105,13 @@ internal static partial class PivProtection
         session.KeyCollector=entry=>entry.Request is KeyEntryRequest.TouchRequest or KeyEntryRequest.Release;
         byte[] spki=SlotKey(session,out var policy);
         if(seen!=null&&!CryptographicOperations.FixedTimeEquals(seen.PublicKey,spki))
-            throw new UnauthorizedAccessException("YubiKey 已更换。请重新读取 9D 公钥。未尝试 PIN。");
+            throw new UnauthorizedAccessException("YubiKey 已更换，请重新读取。未尝试 PIN。");
         void Verify()
         {
             token.ThrowIfCancellationRequested();
             if(policy is PivPinPolicy.MatchAlways or PivPinPolicy.MatchOnce)throw new NotSupportedException("当前 9D 槽位要求指纹验证，不支持 PIN 模式。");
             if(pin.Length is <6 or >8||pin.Any(c=>c<32||c>126))
-                throw new ArgumentException("请输入这枚 YubiKey 的 PIV PIN（6 至 8 个 ASCII 字符）。");
+                throw new ArgumentException("请输入 6 至 8 位有效的 YubiKey PIN。");
             var secret=Encoding.ASCII.GetBytes(pin);
             try
             {
@@ -141,7 +138,7 @@ internal static partial class PivProtection
 
     static string Curve(ECDiffieHellman ec)=>ec.ExportParameters(false).Curve.Oid.Value switch{
         "1.2.840.10045.3.1.7"=>"P256","1.3.132.0.34"=>"P384",
-        _=>throw new NotSupportedException("9D 的椭圆曲线密钥须使用 P-256 或 P-384。")};
+        _=>throw new NotSupportedException("这枚 YubiKey 的 9D 密钥不受支持。")};
     static byte[] Material(byte[] shared,LockHeader header)=>
         HKDF.DeriveKey(HashAlgorithmName.SHA256,shared,32,header.Salt,"OCStudio v1 PIV 9D"u8.ToArray());
 
@@ -162,7 +159,7 @@ internal static partial class PivProtection
             if(isRsa)
             {
                 if(rsa.KeySize is not (2048 or 3072 or 4096))
-                    throw new NotSupportedException("9D 的 RSA 密钥须为 2048、3072 或 4096 位。");
+                    throw new NotSupportedException("这枚 YubiKey 的 9D 密钥不受支持。");
                 method="RSA";raw=RandomNumberGenerator.GetBytes(32);
                 wrapped=rsa.Encrypt(raw,RSAEncryptionPadding.OaepSHA256);
             }
@@ -197,7 +194,7 @@ internal static partial class PivProtection
         }
         header.Validate();
         if(header.Mode!=LockMode.YubiKey||!CryptographicOperations.FixedTimeEquals(spki,header.PublicKey))
-            throw new UnauthorizedAccessException("这枚 YubiKey 的 9D 公钥与资料库不匹配。未尝试 PIN。");
+            throw new UnauthorizedAccessException("这枚 YubiKey 与资料库不匹配，未尝试 PIN。");
         var keys=new List<byte[]>();
         try
         {

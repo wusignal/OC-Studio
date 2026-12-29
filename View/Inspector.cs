@@ -88,7 +88,11 @@ sealed partial class StudioWindow
         {
             var m=previewFiles[slide];
             var change=inlineFields.Validated();
-            await SavePicture(m,change);
+            if(!await SavePicture(m,change))
+            {
+                if(!closed&&alertIsError&&alert!=null)InlineProblem(alert);
+                return false;
+            }
             if(closed||m.Info!=change)
             {
                 InlineProblem(alert??"保存未完成，请检查资料库。");
@@ -124,7 +128,7 @@ sealed partial class StudioWindow
                 PrimaryButtonText="保存",SecondaryButtonText="放弃修改",CloseButtonText="取消",
                 DefaultButton=ContentDialogButton.Primary
             };
-            var answer=await confirm.ShowAsync();
+            var answer=await ShowDialog(confirm);
             dialogOpen=false;
             if(answer==ContentDialogResult.None||closed)return;
             if(answer==ContentDialogResult.Primary&&!await CommitInline())return;

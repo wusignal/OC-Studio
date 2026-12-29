@@ -17,8 +17,8 @@ sealed partial class StudioWindow
             Put(page,header);Put(page,filterBar,0,1);Put(page,body,0,2);
             Put(filterBar,filters,1);
         }
-        page.Padding=new(Inset,person!=null?14:24,Inset,0);page.RowSpacing=13;
-        if(settingsOpen){StoragePage();return;}
+        page.Padding=new(Inset,person!=null&&!settingsOpen?14:24,Inset,0);page.RowSpacing=13;
+        if(settingsOpen){StoragePage(previous);return;}
         filterBar.Visibility=Visibility.Visible;
         Replace(header,person!=null?PersonHeader(person):provider!=null?ProviderHeader(provider):MainHeader());
         BuildFilters();
@@ -182,7 +182,7 @@ sealed partial class StudioWindow
         var container=Stack(0,top);
         if(summary.Length>0)container.Children.Add(detailsHost);
         if(p.Error!=null)container.Children.Add(Txt(p.Error,12,Alert,false,true));
-        else if(p.HasUnresolvedImages)container.Children.Add(Txt("头像或双视图文件缺失，请检查 info.txt 中的文件名。",12,Alert,false,true));
+        else if(p.HasUnresolvedImages)container.Children.Add(Txt("头像或双视图缺失，请重新选择稿件。",12,Alert,false,true));
         var tabs=Columns(-1,0);tabs.Margin=new(0,10,0,0);
         profileExtras.Add(tools);profileExtras.Add(tabs);
         var sections=new SelectorBar{VerticalAlignment=V.Center};
@@ -292,13 +292,13 @@ sealed partial class StudioWindow
         ChangeContent(filters,(FrameworkElement)Tools(data.Count-folderCount),direction,cancel&&direction!=0);
         if(data.Count==0)
         {
-            var blank=groupFilter!=null&&q.Length==0?Empty(Glyph.Filter,"该分组中没有稿件","选择「全部分组」查看所有稿件。"):
-                q.Length>0?Empty(Glyph.Search,"没有匹配结果","换个关键词，或清空搜索框。"):
-                IsProviders?Empty(Glyph.Store,"还没有提供商","先新建提供商，再为它导入 PSD 模板。"):
-                provider!=null?Empty(Glyph.Upload,"还没有模板","点击「导入模板」，可一次选择多份 PSD 原件。"):
-                person!=null?Empty(Glyph.Folder,"暂无"+area.Title(),"点击上方的「导入"+area.Title()+"」添加文件。"):
-                IsPeople?Empty(Glyph.People,"还没有角色","点击「新建角色」建立第一份档案。"):
-                Empty(Glyph.Folder,"暂无文件","在对应的角色档案中导入文件。");
+            var blank=groupFilter!=null&&q.Length==0?Empty(Glyph.Filter,"该分组中没有稿件"):
+                q.Length>0?Empty(Glyph.Search,"没有匹配结果"):
+                IsProviders?Empty(Glyph.Store,"还没有提供商"):
+                provider!=null?Empty(Glyph.Upload,"还没有模板"):
+                person!=null?Empty(Glyph.Folder,"暂无"+area.Title()):
+                IsPeople?Empty(Glyph.People,"还没有角色"):
+                Empty(Glyph.Folder,"暂无文件");
             ChangeContent(body,(FrameworkElement)blank,direction,cancel);return;
         }
         int cols=rows?1:IsPeople?Math.Max(2,(int)((Inner+18)/344)):

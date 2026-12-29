@@ -76,7 +76,7 @@ sealed partial class StudioWindow
             if(rights)
             {
                 if(await Ask("导入版权文件","确认导入",Stack(12,MessageCard(Glyph.Shield,
-                    p.Profile.Name+"  ·  "+paths.Length+" 个文件","保留原文件名与格式。遇到重名时会自动加上序号。"))))
+                    p.Profile.Name+"  ·  "+paths.Length+" 个文件"))))
                     await Save(new PictureInfo());
             }
             else await PictureForm(p,target,new PictureInfo(paths.Length==1?ArtworkNumbers.Name(paths[0]):""),null,paths.Length,Save);
@@ -106,7 +106,7 @@ sealed partial class StudioWindow
         try
         {
             if(library==null||name.Length==0)return;
-            var note=MessageCard(Glyph.Store,name,"仅移除这条空的提供商记录。已关联模板的提供商不能移除。");
+            var note=MessageCard(Glyph.Store,name);
             if(!await Ask("移除空提供商","移除",Stack(12,note)))return;
             await RunJob("正在移除提供商…",()=>library.RemoveEmpty(name),"已移除空提供商");
         }
@@ -120,8 +120,7 @@ sealed partial class StudioWindow
         {
             var paths=await PickFiles([".psd"],128);
             if(paths.Length==0)return;
-            var note=MessageCard(Glyph.Layers,$"{owner}  ·  {paths.Length} 份模板",
-                "重复文件名会自动加上序号。");
+            var note=MessageCard(Glyph.Layers,$"{owner}  ·  {paths.Length} 份模板");
             var files=Stack(7,note);
             foreach(var f in paths.Take(6))
             {
@@ -147,7 +146,7 @@ sealed partial class StudioWindow
             if(folder==null)return;
             if(storage?.Access.Protected==true&&!await ConfirmPlainExport())return;
             if(library.IsTemplateDirectory(folder)&&!await Ask("导出到当前模板库？","仍然导出",
-                Stack(10,HintLine("这个目录在「购买的模板」内。再次刷新时，导出的副本也会出现在库中。要避免重复，请取消并选择其他文件夹。"))))return;
+                Stack(10,HintLine("导出到此处会在模板列表中产生重复项。"))))return;
             string output="";
             await RunJob("正在校验并导出 PSD…",()=>{
                 if(label!=null)output=library.ExportBundle(files,folder,label);

@@ -159,12 +159,17 @@ sealed partial class StudioWindow
     ScrollViewer Scroll(UIElement child)=>new(){Content=child,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,
         VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollMode=ScrollMode.Disabled,
         VerticalScrollMode=ScrollMode.Auto,HorizontalContentAlignment=H.Stretch,IsTabStop=false};
-    FrameworkElement Empty(string icon,string title,string subtitle)
+    FrameworkElement Empty(string icon,string title,string? subtitle=null)
     {
         var b=new Border{Background=Fill(Panel),Width=59,Height=59,Child=Icon(icon,27,Accent),CornerRadius=new(8),HorizontalAlignment=H.Center,Margin=new(0,0,0,7)};
         var head=Txt(title,17,Text,true);head.HorizontalAlignment=H.Center;
-        var desc=Txt(subtitle,13,Sub,false,true);desc.TextAlignment=TextAlignment.Center;
-        var p=Stack(9,b,head,desc);p.HorizontalAlignment=H.Center;p.Margin=new(25,64,25,24);p.MaxWidth=480;
+        var p=Stack(9,b,head);
+        if(!string.IsNullOrEmpty(subtitle))
+        {
+            var desc=Txt(subtitle,13,Sub,false,true);desc.TextAlignment=TextAlignment.Center;
+            p.Children.Add(desc);
+        }
+        p.HorizontalAlignment=H.Center;p.Margin=new(25,64,25,24);p.MaxWidth=480;
         return p;
     }
 

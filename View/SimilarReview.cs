@@ -85,7 +85,7 @@ sealed partial class StudioWindow
             dialog.Content=surface;
             var progress=new ProgressBar{Minimum=0,Maximum=1};
             var progressText=Txt("",14,Text,true);
-            var loading=Stack(15,progressText,progress,Txt("在本机比较所有角色的稿件和模板，检测过程中可以继续浏览。",13,Sub,false,true));
+            var loading=Stack(15,progressText,progress);
             loading.Padding=new(0,8,0,14);
             int index=0;
             PicturePair[] pairs=[];
@@ -155,7 +155,7 @@ sealed partial class StudioWindow
                     tone!=0?$"右图{(local?"局部":"整体")}{(tone<0?"略暗":"略亮")}":
                     pair.Detail!=null?"检测到细线或纹理差异":local?"检测到局部差异":
                     pair.DifferentMatte?"画面相近，透明背景有差别":"两张预览画面几乎一致";
-                var help=pair.SameContent?"已核对两个完整文件的大小和 SHA-256 摘要。":
+                var help=pair.SameContent?"已核对两个原文件的内容。":
                     tone!=0?"预览中有连续的亮度变化，也可能来自编码或色彩转换。":"依据预览画面判断，细微变化可能未被检出。";
                 if(a.Ext==".psd"||b.Ext==".psd")help+=" PSD 只比较合并预览，图层可能不同。";
                 ToolTipService.SetToolTip(summary,help);
@@ -180,7 +180,7 @@ sealed partial class StudioWindow
                     dialog.CloseButtonText="在后台继续";dialog.SecondaryButtonText="停止检测";
                     progress.Maximum=Math.Max(1,scanTotal);progress.Value=scanned;
                     progress.IsIndeterminate=scanned>=scanTotal;
-                    progressText.Text=scanned>=scanTotal?"正在核对候选图片的原件和细节…":$"正在读取图片    {scanned} / {scanTotal}";
+                    progressText.Text=scanned>=scanTotal?"正在对比图片…":$"正在读取图片    {scanned} / {scanTotal}";
                     if(loading.Parent==null)Replace(surface,loading);
                     return;
                 }
@@ -188,7 +188,7 @@ sealed partial class StudioWindow
                 var result=similarities;
                 if(result==null||offline)
                 {
-                    Replace(surface,Txt(offline?"资料库位置不可用，请关闭窗口，重新连接后按 F5 刷新。":"检测未完成。可以重新检查，原文件不受影响。",14,Sub,false,true));
+                    Replace(surface,Txt(offline?"资料库已断开，重新连接后按 F5 刷新。":"检测未完成，请重试。",14,Sub,false,true));
                     return;
                 }
                 var all=result.Pairs.Where(pair=>focus==null||pair.Includes(focus)).ToArray();
@@ -269,7 +269,7 @@ sealed partial class StudioWindow
             updateReview=Draw;
             if(similarities==null&&matching==null)_=ScanPictures();
             else Draw();
-            await dialog.ShowAsync();
+            await ShowDialog(dialog);
             if(exportAfter!=null&&!closed)DispatcherQueue.TryEnqueue(()=>_=ExportMedia(exportAfter));
         }
         catch(Exception ex){Fail(ex);}

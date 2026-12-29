@@ -141,7 +141,38 @@ sealed partial class StudioWindow
                 await Submit(t,modal,action);
                 Check(provider==name&&library!.Providers.Contains(name)&&listMode,"provider opened in list mode "+name);
             }
+            Grid[] Shades()=>root.Children.OfType<Grid>().Where(g=>g.Name=="DialogShade").ToArray();
             await Settle();
+            using(var transfer=new TransferState())
+            {
+                var checkpoint=transfer.PauseAsync();
+                Check(!checkpoint.IsCompleted&&transfer.PauseRequested,
+                    "pause request waits for the active writer");
+                var writer=Task.Run(transfer.WaitForResume,transfer.Stop.Token);
+                Check(await checkpoint.WaitAsync(TimeSpan.FromSeconds(4))&&!writer.IsCompleted,
+                    "pause is acknowledged only at a blocked boundary");
+                transfer.Continue();
+                await writer.WaitAsync(TimeSpan.FromSeconds(4));
+                var pending=transfer.PauseAsync();
+                transfer.Continue();
+                Check(!await pending&&!transfer.PauseRequested,"released request cannot acknowledge a later pause");
+                var cancelled=transfer.PauseAsync();
+                writer=Task.Run(transfer.WaitForResume,transfer.Stop.Token);
+                await cancelled.WaitAsync(TimeSpan.FromSeconds(4));
+                transfer.Stop.Cancel();
+                try{await writer.WaitAsync(TimeSpan.FromSeconds(4));}catch(OperationCanceledException){}
+                Check(writer.IsCanceled,"cancelling a paused worker releases it");
+            }
+            var completion=ShowSignatureComplete();
+            var finish=await Popup("完成");
+            Check(finish is ContentDialog{Title:"签名完成",PrimaryButtonText:"完成",Content:null} result&&
+                string.IsNullOrEmpty(result.SecondaryButtonText)&&string.IsNullOrEmpty(result.CloseButtonText),
+                "signature completion contains one action and no helper text");
+            ((ContentDialog)finish).Hide();
+            await Task.Delay(370);
+            Check(!completion.IsCompleted&&dialogOpen,"implicit dismissal cannot bypass signature acknowledgement");
+            await Submit(completion,finish,"完成");
+            Check(!dialogOpen&&Shades().Length==0,"acknowledgement releases the modal shade");
             var work=EditPerson(null);
             var pane=await Popup("创建");
             Input(pane,"姓名").Text="星屑";
@@ -157,21 +188,30 @@ sealed partial class StudioWindow
             Check(storage!=null&&library!.People.Count==1&&person?.Profile.Alias=="小星"&&
                 !Directory.Exists(Path.Join(fx.Folder,Rules.Characters)),"first write creates only the database");
             work=EditPerson(person!);pane=await Popup("保存");
+            var beforeDiscard=Shades().SingleOrDefault();
             Input(pane,"姓名").Text="星尘";
             Input(pane,"简介").Text=new string('星',5000);
             Input(pane,"角色标签").Text=string.Join("，",Enumerable.Range(1,36).Select(i=>new string('冬',25)+i));
             Invoke(FindControls<Button>(pane).First(b=>b.Content as string=="取消"));
-            await Task.Delay(230);
-            Check(dialogOpen&&!work.IsCompleted,"first cancel warns about profile changes");
+            var discard=await Popup("继续编辑");
+            Check(dialogOpen&&!work.IsCompleted&&FindControls<Button>(discard).Any(b=>b.Content as string=="放弃修改"),
+                "discard uses a separate decision dialog");
+            Invoke(FindControls<Button>(discard).First(b=>b.Content as string=="继续编辑"));
+            pane=await Popup("保存");
             Input(pane,"昵称").Text="星子";
             await Task.Delay(145);
             Invoke(FindControls<Button>(pane).First(b=>b.Content as string=="取消"));
-            await Task.Delay(250);
-            Check(dialogOpen&&!work.IsCompleted&&Input(pane,"昵称").Text=="星子","further editing resets discard confirmation");
+            discard=await Popup("继续编辑");
+            Invoke(FindControls<Button>(discard).First(b=>b.Content as string=="继续编辑"));
+            pane=await Popup("保存");
+            Check(dialogOpen&&!work.IsCompleted&&Input(pane,"昵称").Text=="星子","cancel discard keeps profile draft");
+            Check(!Animations||beforeDiscard!=null&&beforeDiscard==Shades().SingleOrDefault(),
+                "editor and both dismissal confirmations retain the same shade");
             await BlockWrite(work,pane,"保存","role profile");
             Check(Input(pane,"简介").Text==new string('星',5000)&&person!.Profile.Bio=="测试角色",
                 "failed profile update retains the whole draft and the previous version");
             await Submit(work,pane,"保存");
+            Check(nextDialogShade==null&&Shades().Length==0,"saved editor leaves no residual shade");
             Check(person!.Profile.Bio==new string('星',5000)&&person.Profile.Alias=="星子","long biography and alias survive retry");
             Check(person!.Profile.Name=="星尘"&&person.FolderName=="'星屑'","editing profile preserves original record id");
             var more=FindControls<Button>(header).First(b=>AutomationProperties.GetName(b)=="查看资料");

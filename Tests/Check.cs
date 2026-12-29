@@ -8,6 +8,18 @@ static void Require(bool ok,string name)
     Console.WriteLine("PASS  "+name);
 }
 
+if(args is ["--signed-sample",var destination])
+{
+    // This helper refuses nonempty or previously existing destinations.
+    LayerSamples.Prepare(destination);
+    var file=LibraryDatabase.PathAt(destination);
+    using var db=new LibraryDatabase(file,LibraryProtection.Unlock(LibraryDatabase.Inspect(destination).Header));
+    using var signer=ECDsa.Create(ECCurve.NamedCurves.nistP256);
+    db.SignDatabase(db.Load(),signer.ExportSubjectPublicKeyInfo(),
+        hash=>signer.SignHash(hash,DSASignatureFormat.Rfc3279DerSequence));
+    Require(db.VerifySignature(db.Load()),"signed UI fixture");
+    return;
+}
 if(args.Length==2&&args[0]=="--layer-sample")
 {
     LayerSamples.Prepare(args[1]);

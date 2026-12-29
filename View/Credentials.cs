@@ -11,16 +11,25 @@ sealed partial class StudioWindow
     {
         dialogOpen=true;
         var dialog=new ContentDialog{XamlRoot=root.XamlRoot,Title="保存恢复密钥",PrimaryButtonText="完成",CloseButtonText="取消"};
-        var area=new Grid{Width=Math.Min(414,root.ActualWidth-130)};
+        dialog.Resources["ContentDialogMaxWidth"]=668d;
+        var area=new Grid{Width=Math.Clamp(root.ActualWidth-130,200,600)};
+        void FitCode(object sender,SizeChangedEventArgs e)=>area.Width=Math.Clamp(e.NewSize.Width-130,200,600);
         var clipboard=new RecoveryClipboard(WinRT.Interop.WindowNative.GetWindowHandle(this));
-        var value=new TextBox{IsReadOnly=true,TextWrapping=TextWrapping.Wrap,IsSpellCheckEnabled=false,
-            FontSize=19,FontFamily=new FontFamily("Consolas"),TextAlignment=TextAlignment.Center,
-            VerticalContentAlignment=V.Center,Height=82,Width=350,Visibility=Visibility.Collapsed};
+        var value=new TextBox{IsReadOnly=true,AcceptsReturn=false,TextWrapping=TextWrapping.NoWrap,
+            IsSpellCheckEnabled=false,IsTextScaleFactorEnabled=false,FontSize=18,
+            FontFamily=new FontFamily("Consolas"),TextAlignment=TextAlignment.Center,
+            HorizontalAlignment=H.Stretch,VerticalContentAlignment=V.Center,Visibility=Visibility.Collapsed};
         AutomationProperties.SetName(value,"恢复密钥");
-        var hidden=Txt("••••••   ••••••   ••••••   ••••••\n••••••   ••••••   ••••••   ••••••",18,Sub);
-        hidden.FontFamily=new FontFamily("Consolas");hidden.TextAlignment=TextAlignment.Center;
-        hidden.HorizontalAlignment=H.Center;
-        var host=new Grid{Height=84};Put(host,hidden);Put(host,value);
+        var hidden=Txt(string.Join("-",Enumerable.Repeat("••••••",8)),18,Sub);
+        hidden.FontFamily=value.FontFamily;hidden.TextAlignment=TextAlignment.Center;
+        hidden.IsTextScaleFactorEnabled=false;hidden.TextWrapping=TextWrapping.NoWrap;
+        hidden.HorizontalAlignment=H.Center;hidden.VerticalAlignment=V.Center;
+        var host=new Grid{Height=50};Put(host,hidden);Put(host,value);
+        // Keep all 55 monospaced characters visible and selectable as one line.
+        host.SizeChanged+=(_,e)=>{
+            double size=Math.Clamp((e.NewSize.Width-36)/31,5,18);
+            value.FontSize=hidden.FontSize=size;
+        };
         var status=HintLine("");status.Visibility=Visibility.Collapsed;
         var eye=new ToggleButton{HorizontalAlignment=H.Stretch,VerticalAlignment=V.Center};
         var copy=new Button{Content=Row(8,Icon(Glyph.Copy),new TextBlock{Text="复制"}),HorizontalAlignment=H.Stretch,IsEnabled=false};
@@ -95,13 +104,15 @@ sealed partial class StudioWindow
         dialog.Closing+=(_,e)=>{
             if(confirming&&!finished){e.Cancel=true;ShowCode(true);}
         };
+        root.SizeChanged+=FitCode;
         try
         {
-            var result=await dialog.ShowAsync();
+            var result=await ShowDialog(dialog);
             return !closed&&result==ContentDialogResult.Primary&&finished;
         }
         finally
         {
+            root.SizeChanged-=FitCode;
             timer.Stop();watch.Stop();dialogOpen=false;
             value.Text="";area.Children.Clear();dialog.Content=null;
             kit.Dispose();
@@ -119,7 +130,7 @@ sealed partial class StudioWindow
         {
             do
             {
-                string label=recovery?"恢复密钥":hardware?"PIV PIN":"资料库密码";
+                string label=recovery?"恢复密钥":hardware?"YubiKey PIN":"资料库密码";
                 PasswordBox Input(string caption)
                 {
                     var box=new PasswordBox{Header=caption,MaxLength=recovery?64:hardware?8:512,
@@ -142,7 +153,7 @@ sealed partial class StudioWindow
                 var retry=new Button{Content="重新读取",Visibility=Visibility.Collapsed};
                 var tabs=new SelectorBar();
                 var passwordTab=new SelectorBarItem{Text="密码",Icon=new FontIcon{Glyph=Glyph.Shield}};
-                var keyTab=new SelectorBarItem{Text="YubiKey 9D",Icon=new FontIcon{Glyph=Glyph.Key}};
+                var keyTab=new SelectorBarItem{Text="YubiKey",Icon=new FontIcon{Glyph=Glyph.Key}};
                 if(setup!=null)
                 {
                     tabs.Items.Add(passwordTab);tabs.Items.Add(keyTab);
@@ -168,20 +179,21 @@ sealed partial class StudioWindow
                     device=null;
                     retry.Visibility=Visibility.Collapsed;
                     main.IsEnabled=dialog.IsPrimaryButtonEnabled=false;
-                    progress.Text="正在读取 9D 公钥…";
+                    progress.Text="正在读取 YubiKey…";progress.Visibility=Visibility.Visible;
                     error.Visibility=Visibility.Collapsed;
                     try
                     {
                         var found=await PivProtection.Describe(header,probe.Token);
                         if(probe.IsCancellationRequested||request!=generation||!dialog.IsLoaded)return;
-                        device=found;progress.Text=found.Description;
+                        device=found;progress.Text="";progress.Visibility=Visibility.Collapsed;
                         main.IsEnabled=dialog.IsPrimaryButtonEnabled=true;
                         main.Focus(FocusState.Programmatic);
                     }
                     catch(Exception ex)
                     {
                         if(probe.IsCancellationRequested||request!=generation||!dialog.IsLoaded)return;
-                        progress.Text=SafeMessage(ex);
+                        progress.Visibility=Visibility.Collapsed;
+                        error.Text=SafeMessage(ex);error.Visibility=Visibility.Visible;
                         retry.Visibility=Visibility.Visible;
                     }
                 }
@@ -191,7 +203,7 @@ sealed partial class StudioWindow
                     if(useKey==hardware)return;
                     generation++;device=null;hardware=useKey;mode=hardware?LockMode.YubiKey:LockMode.Password;
                     main.Password="";repeated!.Password="";
-                    string fieldName=hardware?"PIV PIN":"资料库密码";
+                    string fieldName=hardware?"YubiKey PIN":"资料库密码";
                     main.Header=fieldName;AutomationProperties.SetName(main,fieldName);
                     main.MaxLength=hardware?8:512;
                     main.PasswordRevealMode=hardware?PasswordRevealMode.Hidden:PasswordRevealMode.Peek;
@@ -218,7 +230,11 @@ sealed partial class StudioWindow
                     string? again=hardware?null:repeated?.Password;
                     tabs.IsEnabled=false;main.Password="";if(repeated!=null)repeated.Password="";
                     main.IsEnabled=false;if(repeated!=null)repeated.IsEnabled=false;
-                    if(hardware&&!recovery)progress.Text="正在验证 9D。如密钥闪烁，请触摸密钥。";
+                    if(hardware&&!recovery)
+                    {
+                        progress.Text="如有闪烁，请触摸 YubiKey";
+                        progress.Visibility=Visibility.Visible;
+                    }
                     try
                     {
                         if(again!=null&&again!=input)throw new ArgumentException("两次输入的密码不一致。");
@@ -232,15 +248,14 @@ sealed partial class StudioWindow
                     catch(Exception ex)
                     {
                         e.Cancel=true;
+                        progress.Visibility=Visibility.Collapsed;
                         if(hardware&&!recovery&&ex is not ArgumentException)
                         {
                             device=null;dialog.IsPrimaryButtonEnabled=false;
                             retry.Visibility=Visibility.Visible;
-                            progress.Text="YubiKey · PIV 9D";
                         }
                         else
                         {
-                            if(device!=null)progress.Text=device.Description;
                             main.IsEnabled=true;main.Focus(FocusState.Programmatic);
                         }
                         error.Text=SafeMessage(ex);error.Visibility=Visibility.Visible;
@@ -254,7 +269,11 @@ sealed partial class StudioWindow
                     }
                 };
                 ContentDialogResult chosen;
-                try{chosen=await dialog.ShowAsync();}
+                try
+                {
+                    chosen=await ShowDialog(dialog,r=>r==ContentDialogResult.Secondary||
+                        r==ContentDialogResult.Primary&&setup!=null);
+                }
                 finally{probe.Cancel();main.Password="";if(repeated!=null)repeated.Password="";}
                 if(closed){result?.Access.Dispose();return null;}
                 if(chosen==ContentDialogResult.Primary)return result;

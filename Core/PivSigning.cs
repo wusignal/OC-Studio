@@ -18,7 +18,7 @@ internal static partial class PivProtection
         public SigningPin(string value)
         {
             if(value.Length is <6 or >8||value.Any(c=>c<32||c>126))
-                throw new ArgumentException("请输入这枚 YubiKey 的 PIV PIN（6 至 8 个 ASCII 字符）。");
+                throw new ArgumentException("请输入 6 至 8 位有效的 YubiKey PIN。");
             length=Encoding.ASCII.GetBytes(value,block);
             try{SessionMemory.Protect(block);}
             catch{Dispose();throw;}
@@ -63,13 +63,13 @@ internal static partial class PivProtection
         using var session=OpenDevice(stop);
         var spki=ReadSigningKey(session,out _);
         using var publicKey=new SigningKey(spki);
-        return new Identity(spki,$"PIV 9C   ·   {publicKey.Display}   ·   {Convert.ToHexString(SHA256.HashData(spki))[..12]}");
+        return new Identity(spki);
     },10,token);
     public static Task<byte[]> Sign(Identity expected,SigningPin pin,byte[] digest,CancellationToken token)=>Request(stop=>{
         using var session=OpenDevice(stop);
         var pub=ReadSigningKey(session,out var policy);
         if(!CryptographicOperations.FixedTimeEquals(expected.PublicKey,pub))
-            throw new UnauthorizedAccessException("9C 已更换，未尝试 PIN。");
+            throw new UnauthorizedAccessException("YubiKey 已更换，未尝试 PIN。");
         using var key=new SigningKey(pub);
         byte[] input=key.RsaBits>0?RsaFormat.FormatPkcs1Sign(digest,RsaFormat.Sha256,key.RsaBits):digest;
         stop.ThrowIfCancellationRequested();
@@ -114,7 +114,6 @@ internal sealed class SigningKey:IDisposable
     readonly RSA? rsa;
     readonly ECDsa? ec;
     public int RsaBits=>rsa?.KeySize??0;
-    public string Display=>rsa!=null?$"RSA {rsa.KeySize}":$"P-{ec!.KeySize}";
     public HashAlgorithmName Hash=>ec?.KeySize==384?HashAlgorithmName.SHA384:HashAlgorithmName.SHA256;
     public SigningKey(byte[] spki)
     {
@@ -124,7 +123,7 @@ internal sealed class SigningKey:IDisposable
         {
             r.ImportSubjectPublicKeyInfo(spki,out int used);
             if(used!=spki.Length||r.KeySize is not (2048 or 3072 or 4096))
-                throw new NotSupportedException("9C 仅支持 RSA 2048、3072 或 4096 位。");
+                throw new NotSupportedException("不支持这枚签名密钥。");
             rsa=r;return;
         }
         catch(CryptographicException){r.Dispose();}
@@ -134,7 +133,7 @@ internal sealed class SigningKey:IDisposable
         {
             ec.ImportSubjectPublicKeyInfo(spki,out int used);
             if(used!=spki.Length||ec.ExportParameters(false).Curve.Oid.Value is not ("1.2.840.10045.3.1.7" or "1.3.132.0.34"))
-                throw new NotSupportedException("请使用 RSA、P-256 或 P-384 签名密钥。");
+                throw new NotSupportedException("不支持这枚签名密钥。");
         }
         catch{ec.Dispose();throw;}
     }

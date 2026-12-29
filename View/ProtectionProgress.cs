@@ -5,16 +5,46 @@ sealed partial class StudioWindow
     sealed class TransferState:IDisposable
     {
         public readonly CancellationTokenSource Stop=new();
-        public readonly ManualResetEventSlim Run=new(true);
+        // The UI requests a stop. Only the single SQLite writer can confirm
+        // that it finished its current block and has stopped touching the file.
+        sealed class Pause
+        {
+            public readonly TaskCompletionSource<bool> Reached=new(TaskCreationOptions.RunContinuationsAsynchronously);
+            public readonly TaskCompletionSource Resume=new(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+        Pause? requested;
+        public bool PauseRequested=>Volatile.Read(ref requested)!=null;
+        public Task<bool> PauseAsync()
+        {
+            var next=new Pause();
+            return (Interlocked.CompareExchange(ref requested,next,null)??next).Reached.Task;
+        }
+        public void Continue()
+        {
+            var prior=Interlocked.Exchange(ref requested,null);
+            prior?.Reached.TrySetResult(false);
+            prior?.Resume.TrySetResult();
+        }
+        public void WaitForResume()
+        {
+            var token=Stop.Token;
+            token.ThrowIfCancellationRequested();
+            while(Volatile.Read(ref requested) is {} gate)
+            {
+                gate.Reached.TrySetResult(true);
+                gate.Resume.Task.Wait(token);
+                token.ThrowIfCancellationRequested();
+            }
+        }
         public bool Leave,Committing;
         public LibraryProtection? Cancelled;
-        public void Dispose(){Stop.Dispose();Run.Dispose();Cancelled?.Dispose();}
+        public void Dispose(){Continue();Stop.Dispose();Cancelled?.Dispose();}
     }
     TransferState? activeTransfer;
     void SuspendTransfer()
     {
         if(dialogOpen||activeTransfer is not { } state||state.Committing)return;
-        state.Leave=true;state.Stop.Cancel();state.Run.Set();
+        state.Leave=true;state.Stop.Cancel();state.Continue();
     }
 
     async Task RunChange(LockHeader initial,LibraryProtection target,bool resuming)
@@ -23,8 +53,9 @@ sealed partial class StudioWindow
         var source=storage;
         using var state=new TransferState();activeTransfer=state;
         bool switching=target.Protected;
-        var heading=Txt(switching?"正在加密资料库":"正在移除保护",25,Text,true);
-        var detail=Txt(resuming?"正在恢复上次进度…":"正在准备原件…",14,Sub);
+        string taskTitle=switching?"正在加密资料库":"正在移除保护";
+        var heading=Txt(taskTitle,25,Text,true);
+        var detail=Txt(resuming?"正在恢复进度…":"",14,Sub);
         var percent=Txt("",15,Text,true);
         var bar=new ProgressBar{Minimum=0,Maximum=1,IsIndeterminate=true};
         var top=Columns(-1,0);Put(top,detail);Put(top,percent,1);
@@ -37,24 +68,38 @@ sealed partial class StudioWindow
         var token=state.Stop.Token;
         string last=detail.Text;
         bool finished=false,paused=false;
-        void Hold(bool on)
+        async Task<bool> Hold()
         {
-            paused=on;
-            if(on)state.Run.Reset();else state.Run.Set();
-            pause.Content=on?"继续":"暂停";
-            heading.Text=on?"任务已暂停":switching?"正在加密资料库":"正在移除保护";
-            detail.Text=on?"保留已完成的进度":last;
-            bar.ShowPaused=on;
-            Appear(heading,0,4,165);
+            pause.IsEnabled=cancel.IsEnabled=false;
+            var reached=state.PauseAsync();
+            if(!reached.IsCompleted&&await Task.WhenAny(reached,Task.Delay(150))!=reached&&
+                !finished&&!closed&&activeTransfer==state)heading.Text="正在暂停…";
+            if(!await reached||finished||closed||activeTransfer!=state||token.IsCancellationRequested)return false;
+            paused=true;
+            pause.Content="继续";heading.Text="任务已暂停";detail.Text="";
+            bar.ShowPaused=true;Appear(heading,0,4,165);
 #if STUDIO_PROBE
-            if(on)_=CheckLayout("paused",340);
+            _=CheckLayout("paused",340);
 #endif
+            return true;
         }
-        pause.Click+=(_,_)=>{if(!finished&&!state.Committing&&activeTransfer==state)Hold(!paused);};
+        void Resume()
+        {
+            paused=false;
+            state.Continue();
+            pause.Content="暂停";heading.Text=taskTitle;detail.Text=last;
+            bar.ShowPaused=false;Appear(heading,0,4,165);
+        }
+        pause.Click+=async (_,_)=>{
+            if(finished||state.Committing||activeTransfer!=state||!pause.IsEnabled)return;
+            if(paused)Resume();
+            else if(await Hold())pause.IsEnabled=cancel.IsEnabled=true;
+        };
         cancel.Click+=async (_,_)=>{
-            if(dialogOpen||finished||state.Committing||activeTransfer!=state)return;
+            if(dialogOpen||finished||state.Committing||activeTransfer!=state||!cancel.IsEnabled)return;
             bool wasPaused=paused;
-            Hold(true);cancel.IsEnabled=pause.IsEnabled=false;
+            if(!wasPaused&&!await Hold())return;
+            cancel.IsEnabled=pause.IsEnabled=false;
             try
             {
                 var required=switching?initial:source.Access.Header;
@@ -63,22 +108,18 @@ sealed partial class StudioWindow
                 if(finished||state!=activeTransfer){proof.Access.Dispose();return;}
                 state.Cancelled=proof.Access;
                 detail.Text="正在撤回本次操作…";
-                state.Stop.Cancel();state.Run.Set();
+                state.Stop.Cancel();state.Continue();
             }
             catch(Exception ex){detail.Text=SafeMessage(ex);}
             finally
             {
                 if(state==activeTransfer&&!finished&&state.Cancelled==null)
                 {
-                    pause.IsEnabled=cancel.IsEnabled=true;Hold(wasPaused);
+                    if(!wasPaused)Resume();
+                    pause.IsEnabled=cancel.IsEnabled=true;
                 }
             }
         };
-        void WaitForResume()
-        {
-            state.Run.Wait(token);
-            token.ThrowIfCancellationRequested();
-        }
         void Update(ProtectionStep step)
         {
             token.ThrowIfCancellationRequested();
@@ -88,11 +129,11 @@ sealed partial class StudioWindow
                 // There is no window in which a cancellation prompt can outlive a commit.
                 while(true)
                 {
-                    WaitForResume();
+                    state.WaitForResume();
                     var ready=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                     if(!queue.TryEnqueue(()=>{
                         if(closed||token.IsCancellationRequested||activeTransfer!=state){ready.TrySetCanceled();return;}
-                        if(paused||dialogOpen){ready.TrySetResult(false);return;}
+                        if(state.PauseRequested||dialogOpen){ready.TrySetResult(false);return;}
                         state.Committing=true;
                         pause.IsEnabled=cancel.IsEnabled=false;
                         detail.Text=step.Text;
@@ -103,13 +144,14 @@ sealed partial class StudioWindow
             }
             queue.TryEnqueue(()=>{
                 if(closed||finished||activeTransfer!=state)return;
-                last=step.Text;
+                last=step.Text.StartsWith("正在核对已完成")?"正在核对进度…":
+                    step.Text.StartsWith("正在校验")||step.Text.Contains("索引")?"正在校验…":"";
                 if(!paused)detail.Text=last;
                 bar.IsIndeterminate=false;bar.Maximum=Math.Max(1,step.Total);
                 bar.Value=step.Done;
                 percent.Text=step.Total==0?"":$"{step.Done} / {step.Total}";
             });
-            WaitForResume();
+            state.WaitForResume();
         }
         LockScreen(group);
 #if STUDIO_PROBE
@@ -120,7 +162,7 @@ sealed partial class StudioWindow
         {
             // Let the progress pane finish its first layout before heavy I/O begins.
             await Task.Yield();
-            await Task.Run(()=>source.ProcessChange(initial,target,Update,token,WaitForResume));
+            await Task.Run(()=>source.ProcessChange(initial,target,Update,token,state.WaitForResume));
             complete=true;
         }
         catch(OperationCanceledException) when(token.IsCancellationRequested){}

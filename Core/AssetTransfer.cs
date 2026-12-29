@@ -89,12 +89,17 @@ internal sealed partial class AssetStream
                     stop.ThrowIfCancellationRequested();
                     var w=workers[i];
                     plainHash.AppendData(w.Plain);
-                    if(destination!=null)
+                    // No plaintext needs to survive a blocked write or pause.
+                    CryptographicOperations.ZeroMemory(w.Plain);
+                }
+                if(destination!=null)
+                    for(int i=0;i<count;i++)
                     {
+                        stop.ThrowIfCancellationRequested();
+                        var w=workers[i];
                         storedHash!.AppendData(w.Output);
                         destination.Write(w.Output);
                     }
-                }
             }
             if(input.Position!=input.Length||destination!=null&&destination.Position!=destination.Length||
                 !string.Equals(Convert.ToHexString(plainHash.GetHashAndReset()),original.Sha256,StringComparison.Ordinal))
@@ -110,6 +115,8 @@ internal sealed partial class AssetStream
     internal static (Asset File,byte[] Digest) Transfer(SqliteConnection fromDb,LibraryProtection from,Asset original,
         SqliteConnection db,SqliteTransaction tx,LibraryProtection target,CancellationToken stop,Action? pause)
     {
+        pause?.Invoke();
+        stop.ThrowIfCancellationRequested();
         long size=StoredSize(original.Length,target.Protected);
         if(size>990_000_000)throw new IOException("单个原件超出资料库单条记录的容量。");
         using var cmd=db.CreateCommand();

@@ -101,7 +101,7 @@ sealed partial class StudioWindow
             Draw();
             try
             {
-                var result=await dialog.ShowAsync();
+                var result=await ShowDialog(dialog);
                 if(result==ContentDialogResult.Secondary){choice=null;confirm=true;}
                 else if(result==ContentDialogResult.Primary&&choice!=null)confirm=true;
             }

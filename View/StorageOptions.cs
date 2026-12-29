@@ -13,8 +13,7 @@ sealed partial class StudioWindow
         return item.InDatabase?Tool(Glyph.Download,"导出原件",()=>_=ExportMedia(File())):
             Tool(Glyph.Open,"在文件夹中显示",()=>Open(File().FilePath,true));
     }
-    Task<bool> ConfirmPlainExport()=>Ask("导出未加密的原件？","导出",
-        Stack(12,HintLine("副本可被其他程序直接读取。请确认保存位置安全。")));
+    Task<bool> ConfirmPlainExport()=>Decision("导出未加密的原件？","导出");
     async Task ExportMedia(Media item,bool open=false)
     {
         try
@@ -40,8 +39,7 @@ sealed partial class StudioWindow
         {
             var folder=await PickDestination();
             if(folder==null)return;
-            if(!await Ask("导出可直接读取的资料？","导出",Stack(10,
-                HintLine("会在所选位置新建文件夹，写入原始文件和 JSON 资料。副本不加密。原库不受影响。"))))return;
+            if(!await Decision("导出未加密的资料和原件？","导出"))return;
             string output="";
             await RunJob("正在导出资料…",()=>output=storage.Export(snapshot,folder,owner?.FolderName,
                 (n,total)=>DispatcherQueue.TryEnqueue(()=>{if(busy&&!closed)Busy($"正在导出   {n} / {total}");})),
@@ -50,8 +48,6 @@ sealed partial class StudioWindow
         catch(Exception e){Fail(e);}
     }
 
-    static string ModeName(LockMode mode)=>mode switch{
-        LockMode.Password=>"密码保护",LockMode.YubiKey=>"YubiKey · PIV 9D",_=>"未增加保护"};
     static string SafeMessage(Exception ex)=>ex switch{
         CryptographicException=>"凭据不正确，或资料库内容未通过校验。原始资料未被覆盖。",
         Microsoft.Data.Sqlite.SqliteException{SqliteErrorCode:5 or 6}=>"资料库正被其他程序占用，请稍后重试。",
@@ -76,7 +72,8 @@ sealed partial class StudioWindow
     double settingsReturnOffset;
     bool Signed=>library?.Database?.Index.SigningPublicKey!=null;
     const string SignedWarning="文件受签名保护，若未移除签名则可能受到警告";
-    async Task<bool> AllowSignedChange()=>!Signed||await Ask("继续修改？","继续",Stack(8,Txt(SignedWarning,14,Alert,false,true)));
+    async Task<bool> AllowSignedChange(bool returnToEditor=false)=>!Signed||
+        await Decision("继续修改？","继续",SignedWarning,returnToEditor:returnToEditor);
 
     Task StorageOptions()
     {
@@ -92,7 +89,7 @@ sealed partial class StudioWindow
         LeaveSection(true,false);settingsOpen=false;Notice(null);DrawSidebar();
         ShowPage(offset:settingsReturnOffset);EnterSection(true);
     }
-    void StoragePage()
+    void StoragePage(double previous)
     {
         filterBar.Visibility=Visibility.Collapsed;
         filterBar.Children.Clear();Put(filterBar,filters,1);
@@ -100,7 +97,9 @@ sealed partial class StudioWindow
         var title=Txt("资料库与保护",Small?22:26,Text,true);
         Replace(header,title);
         var list=Stack(9);list.Padding=new(0,5,12,24);
-        list.MaxWidth=960;list.HorizontalAlignment=H.Stretch;
+        // The ScrollViewer already constrains the content to its viewport.
+        // A separate maximum on its stretched child offsets it on wide screens.
+        list.HorizontalAlignment=H.Stretch;
         void Heading(string label)
         {
             var text=Txt(label,14,Sub,true);
@@ -126,23 +125,24 @@ sealed partial class StudioWindow
         }
         else
         {
-            string size="";
-            try{size=Rules.Size(new FileInfo(storage.FilePath).Length);}catch(IOException){}
             Heading("安全");
             var access=storage.Access;
             if(access.Protected)
-                Item(Glyph.Shield,"访问保护",ModeName(access.Header.Mode),
+                Item(Glyph.Shield,"访问保护","已保护",
                     ActionButton(Glyph.Key,"移除保护","remove"),ActionButton("\uE72E","立即锁定","lock",true));
-            else Item(Glyph.Shield,"访问保护",ModeName(access.Header.Mode),
+            else Item(Glyph.Shield,"访问保护","未保护",
                 ActionButton(Glyph.Add,"增加保护","enroll",true));
-            var key=library?.Database?.Index.SigningPublicKey;
-            Item("\uE8D7","数字签名",key==null?"未签名":"已签名   ·   "+Convert.ToHexString(SHA256.HashData(key))[..12],
-                key==null?ActionButton("\uEDC6","签名","sign"):ActionButton(Glyph.Check,"验签","verify-sign"));
+            Item("\uE8D7","数字签名",Signed?"已签名":"未签名",
+                !Signed?ActionButton("\uEDC6","签名","sign"):ActionButton(Glyph.Check,"验签","verify-sign"));
             Heading("数据");
-            Item(Glyph.Drive,LibraryDatabase.FileName,size,ActionButton(Glyph.Check,"检查完整性","verify"));
+            Item(Glyph.Drive,"资料库完整性",null,ActionButton(Glyph.Check,"检查完整性","verify"));
             Item(Glyph.Folder,"资料与原件",null,ActionButton(Glyph.Download,"导出全部资料","export"));
         }
-        var scroll=Scroll(list);scroller=scroll;Replace(body,scroll);
+        var scroll=Scroll(list);
+        if(previous>0)scroll.Loaded+=(_,_)=>{
+            if(scroller==scroll)scroll.ChangeView(null,Math.Min(previous,scroll.ScrollableHeight),null,true);
+        };
+        scroller=scroll;Replace(body,scroll);
     }
     async Task StorageCommand(string command)
     {
@@ -151,8 +151,19 @@ sealed partial class StudioWindow
         {
             switch(command)
             {
-                case "verify":await RunJob("正在核对全部原件…",()=>storage.Verify(lifetime.Token),
-                    "资料库和全部原件均已通过校验",reload:false,changes:false);break;
+                case "verify":
+                    var current=storage;
+                    Busy("正在检查完整性…");
+                    try
+                    {
+                        await Task.Run(()=>{
+                            if(!Connected())throw new IOException("资料库位置已更改，请刷新后重试。");
+                            current.Verify(lifetime.Token);
+                        });
+                    }
+                    finally{if(!closed)Busy(null);}
+                    if(!closed)await Inform("完整性检查通过");
+                    break;
                 case "export":await ExportArchive();break;
                 case "enroll":if(await AllowSignedChange())await Enroll();break;
                 case "remove":if(await AllowSignedChange())await RemoveProtection();break;
@@ -163,7 +174,9 @@ sealed partial class StudioWindow
         }
         catch(Exception e)
         {
-            if(!closed)Notice(SafeMessage(e),true);
+            if(!closed)await Inform(command switch{
+                "sign"=>"签名未完成","verify-sign"=>"无法验签","verify"=>"检查未完成",
+                "export"=>"导出未完成",_=>"操作未完成"},SafeMessage(e));
         }
     }
 }
