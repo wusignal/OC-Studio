@@ -1,0 +1,35 @@
+<svg viewBox="0 0 256 256" width="256" height="256" xmlns="http://www.w3.org/2000/svg">
+  <title>OC Studio · 星尾</title>
+  <defs>
+    <linearGradient id="night" x1=".18" x2=".86" y1="0" y2="1">
+      <stop stop-color="#183e5b"/><stop offset=".52" stop-color="#0c233a"/><stop offset="1" stop-color="#06182f"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="0" y1="0" x2=".4" y2="1">
+      <stop stop-color="#8fdfff"/><stop offset=".6" stop-color="#276489"/><stop offset="1" stop-color="#133e67"/>
+    </linearGradient>
+    <linearGradient id="fur" x1="0" x2=".43" y1="0" y2="1">
+      <stop stop-color="#e0fbff"/><stop offset=".35" stop-color="#9beaFF"/><stop offset=".73" stop-color="#46bfff"/><stop offset="1" stop-color="#1e88f5"/>
+    </linearGradient>
+    <linearGradient id="sweep" x1=".02" x2=".96" y1=".86" y2=".21">
+      <stop stop-color="#2468E9"/><stop offset=".38" stop-color="#2aa6ff"/><stop offset=".75" stop-color="#65deff"/><stop offset="1" stop-color="#d5ffff"/>
+    </linearGradient>
+    <linearGradient id="snow" x1="0" y1="0" x2=".04" y2="1">
+      <stop stop-color="white"/><stop offset=".72" stop-color="#ecfcff"/><stop offset="1" stop-color="#bceaff"/>
+    </linearGradient>
+  </defs>
+  <rect x="5" y="5" width="246" height="246" rx="61" fill="url(#night)" stroke="url(#edge)" stroke-width="3"/>
+  <!-- An open arc of fur around the face, with a second contour at the tip. -->
+  <path fill="url(#sweep)" d="M37 151 C50 177 84 194 122 180 C155 169 163 139 180 117 C195 98 213 94 228 92 C222 108 225 122 224 139 C222 188 177 225 126 225 C81 225 46 193 37 151Z"/>
+  <path fill="#1e74de" opacity=".65" d="M37 151 C61 203 162 229 212 164 C193 203 161 224 126 225 C81 225 46 193 37 151Z"/>
+  <path fill="url(#snow)" d="M162 146 C177 112 194 96 228 92 C219 111 229 141 218 164 C213 149 206 143 195 136 L193 150 C186 144 177 141 162 146Z"/>
+  <path fill="#fff" d="M185 34 C188 50 192 55 208 59 C192 63 188 68 185 84 C181 68 177 63 161 59 C177 55 181 50 185 34Z"/>
+  <circle cx="215" cy="39" r="4" fill="#6bd6ff"/>
+  <g transform="rotate(-9 97 112)">
+    <path fill="url(#fur)" d="M45 101 C38 83 37 60 39 40 Q40 34 46 37 Q68 47 80 69 Q95 64 111 68 Q124 47 145 37 Q151 34 152 40 C155 60 153 84 146 101 L157 113 L150 114 L161 128 Q150 142 130 149 L98 166 L64 149 Q44 143 32 128 L42 114 L35 113Z"/>
+    <path fill="#2184d8" d="M49 53 Q65 64 69 75 Q58 80 53 89 Q48 72 49 53 M142 53 Q126 65 122 75 Q132 80 138 89 Q143 72 142 53"/>
+    <path fill="url(#snow)" d="M32 128 Q46 120 62 121 Q82 122 96 138 Q110 122 130 121 Q146 120 161 128 C150 146 120 152 96 169 C73 152 44 147 32 128Z"/>
+    <path fill="#0b2b49" d="M56 103 C65 111 71 112 80 112 C81 122 60 123 56 103 M136 103 C127 111 121 112 112 112 C111 122 132 123 136 103"/>
+    <path fill="#0b2b49" d="M88 136 Q96 133 104 136 Q103 142 96 144 Q89 142 88 136Z"/>
+    <path fill="#eafcff" d="M96 77 Q98 86 106 88 Q98 90 96 99 Q94 90 86 88 Q94 86 96 77"/>
+  </g>
+</svg>

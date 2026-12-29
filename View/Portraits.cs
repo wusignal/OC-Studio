@@ -1,0 +1,114 @@
+namespace OCStudio;
+
+sealed partial class StudioWindow
+{
+    Task SavePortrait(Person p,Media? choice)
+    {
+        var old=p.Avatar;
+        return RunJob("正在更新头像…",()=>p.SetAvatar(choice),
+            choice==null?"已清除头像，稿件仍保留":"已将「"+choice.Label+"」设为头像",
+            ()=>RefreshMarkers(p,old,choice),reload:false);
+    }
+
+    Task ToggleView(Media m)
+    {
+        var owner=m.Owner!;
+        bool mark=!m.IsView;
+        return RunJob("正在更新双视图…",()=>owner.SetView(m,mark),
+            mark?"已加入双视图":"已取消标记，稿件仍保留",
+            ()=>RefreshMarkers(owner,m,null,area==Area.Views),reload:false);
+    }
+
+    void RefreshMarkers(Person owner,Media? first,Media? second,bool membershipChanged=false)
+    {
+        if(person!=owner)return;
+        if(viewer==null)ChangeContent(header,(FrameworkElement)PersonHeader(owner));
+        else Replace(header,PersonHeader(owner));
+        SyncPreviewOrder();
+        if(viewer!=null)DrawInspector();
+        if(membershipChanged){ShowResults(scroller?.VerticalOffset??0);return;}
+        if(body.Children.FirstOrDefault() is not ListViewBase view)return;
+        foreach(var card in view.Items.OfType<FrameworkElement>())
+            if(cardActions.TryGetValue(card,out var entry)&&entry.File!=null&&(entry.File==first||entry.File==second))
+                entry.Redraw?.Invoke();
+    }
+
+    async Task ChoosePortrait(Person p)
+    {
+        if(closed||busy||dialogOpen)return;
+        dialogOpen=true;
+        using var stop=CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        Media? choice=p.Avatar;
+        bool confirm=false;
+        try
+        {
+            var pictures=p.Files.Where(m=>m.Area==Area.Art).ToArray();
+            var dialog=new ContentDialog{XamlRoot=root.XamlRoot,Title="选择头像",
+                PrimaryButtonText="设为头像",IsPrimaryButtonEnabled=false,CloseButtonText="取消",
+                SecondaryButtonText=p.Profile.Avatar!=null?"清除头像":"",
+                PrimaryButtonStyle=(Style)Application.Current.Resources["AccentButtonStyle"]};
+            var filter=new AutoSuggestBox{PlaceholderText="搜索文件名、画师或分组",QueryIcon=new SymbolIcon(Symbol.Find)};
+            AutomationProperties.SetName(filter,"查找头像稿件");
+            var note=Txt("",13,Sub);
+            var list=new GridView{SelectionMode=ListViewSelectionMode.Single,IsItemClickEnabled=false,
+                ItemContainerTransitions=new TransitionCollection(),IsMultiSelectCheckBoxEnabled=false,Height=Math.Clamp(root.ActualHeight-345,155,387),Padding=new(0)};
+            var placeholder=Txt("",14,Sub,false,true);placeholder.HorizontalAlignment=H.Center;
+            var host=new Grid();
+            Put(host,list);Put(host,placeholder);
+            var layout=Stack(10,filter,host,note);layout.Width=460;dialog.Content=layout;
+            var media=new Dictionary<object,Media>();
+            bool updating=false;
+            void Describe()
+            {
+                note.Text=choice==null?$"{p.Profile.Name}  ·  共 {media.Count} 张稿件":
+                    $"{p.Profile.Name}  ·  {choice.Label}  ·  {Rules.Size(choice.Size)}";
+                dialog.IsPrimaryButtonEnabled=choice!=null&&choice!=p.Avatar;
+            }
+            void Draw()
+            {
+                updating=true;
+                if(host.IsLoaded)Appear(host,0,4,150,.42f);
+                var q=filter.Text.Trim();
+                list.Items.Clear();media.Clear();
+                foreach(var entry in pictures.Where(m=>m.Matches(q)))
+                {
+                    var content=new Grid{Width=103,Height=105,Margin=new(3,4,3,6)};
+                    WatchViewport(content,()=>{
+                        string label=entry.Label;
+                        var title=Txt(label,12,Text);
+                        title.MaxWidth=101;
+                        title.HorizontalAlignment=H.Center;
+                        Put(content,Stack(4,Preview(entry,83,5,2,stop.Token),title));
+                    },()=>content.Children.Clear());
+                    Tip(content,entry.Label+" · "+Rules.Size(entry.Size));
+                    list.Items.Add(content);
+                    media.Add(content,entry);
+                    if(entry==choice)list.SelectedItem=content;
+                }
+                if(list.SelectedItem==null)choice=null;
+                placeholder.Text=media.Count>0?"":pictures.Length==0?"在角色档案中导入稿件后，即可选作头像。":"没有匹配的稿件";
+                placeholder.IsHitTestVisible=false;
+                Describe();updating=false;
+            }
+            list.SelectionChanged+=(_,_)=>{
+                if(updating)return;
+                choice=list.SelectedItem==null?null:media.GetValueOrDefault(list.SelectedItem);
+                Describe();
+            };
+            var timer=Once(145,Draw);
+            filter.TextChanged+=(_,_)=>Restart(timer);
+            dialog.Opened+=(_,_)=>{if(list.SelectedItem!=null)list.ScrollIntoView(list.SelectedItem);};
+            Draw();
+            try
+            {
+                var result=await dialog.ShowAsync();
+                if(result==ContentDialogResult.Secondary){choice=null;confirm=true;}
+                else if(result==ContentDialogResult.Primary&&choice!=null)confirm=true;
+            }
+            finally{timer.Stop();}
+        }
+        catch(Exception ex){Fail(ex);}
+        finally{stop.Cancel();dialogOpen=false;}
+        if(confirm&&!closed)await SavePortrait(p,choice);
+    }
+}

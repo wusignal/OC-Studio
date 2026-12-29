@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\Core\*.cs" />
+    <Compile Include="..\View\RecoveryClipboard.cs" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
+    <PackageReference Include="Yubico.YubiKey" Version="1.18.3" />
+    <PackageReference Include="ZstdSharp.Port" Version="0.8.8" />
+    <EmbeddedResource Include="..\Codec\ffmpeg.exe.zst" LogicalName="OCStudio.ffmpeg.zst" />
+  </ItemGroup>
+</Project>

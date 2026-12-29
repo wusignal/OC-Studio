@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
+    <RootNamespace>OCStudio</RootNamespace>
+    <AssemblyName>OC Studio</AssemblyName>
+    <Version>3.1.0</Version>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <PlatformTarget>x64</PlatformTarget>
+    <DefaultItemExcludes>$(DefaultItemExcludes);Tests\**;Tools\**;发布\**;build.cmd;README.md</DefaultItemExcludes>
+    <UseWinUI>true</UseWinUI>
+    <EnableDefaultAssets>false</EnableDefaultAssets>
+    <EnableDefaultContentItems>false</EnableDefaultContentItems>
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <PublishTrimmed>false</PublishTrimmed>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <ApplicationIcon>Assets\studio.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+    <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+    <DefineConstants Condition="'$(StudioProbe)'=='true'">$(DefineConstants);STUDIO_PROBE</DefineConstants>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.2" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.DWrite" Version="2.7.2" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.Runtime" Version="2.7.2" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
+    <PackageReference Include="Yubico.YubiKey" Version="1.18.3" />
+    <PackageReference Include="ZstdSharp.Port" Version="0.8.8" />
+    <Compile Remove="Tests\**;Tools\**" />
+    <EmbeddedResource Include="Assets\OCStudio.png" LogicalName="OCStudio.png" />
+    <None Remove="Assets\**\*;Codec\**\*;Tests\**;Tools\**;发布\**;build.cmd;README.md" />
+    <Content Remove="Assets\**\*;Codec\**\*;Tests\**;Tools\**;发布\**;build.cmd;README.md" />
+    <EmbeddedResource Include="Codec\ffmpeg.exe.zst" LogicalName="OCStudio.ffmpeg.zst" />
+  </ItemGroup>
+</Project>

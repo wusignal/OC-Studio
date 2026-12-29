@@ -1,0 +1,41 @@
+# Build products
+[Bb]in/
+[Oo]bj/
+.vs/
+.vscode/
+*.suo
+*.user
+*.pdb
+*.exe
+*.dll
+*.log
+*.trace
+*.dmp
+*.tmp
+*.part
+发布/
+
+# Libraries, export folders, credentials and local test data
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.sqlite-*
+.oc-*
+.env
+.env.*
+*.pem
+*.pfx
+*.p12
+*.key
+*.cer
+*.psd
+*.psb
+image_collection/
+设定/
+购买的模板/
+版权信息/
+备份/
+OC Studio 资料*/
+Thumbs.db
+Desktop.ini
