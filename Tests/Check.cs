@@ -8,6 +8,16 @@ static void Require(bool ok,string name)
     Console.WriteLine("PASS  "+name);
 }
 
+if(args is ["--transfer-stress"])
+{
+    TransferStress.Run(Require);
+    return;
+}
+if(args is ["--interrupt-fixture",var runId,var activity])
+{
+    InterruptionChecks.Child(runId,activity);
+    return;
+}
 if(args is ["--signed-sample",var destination])
 {
     // This helper refuses nonempty or previously existing destinations.
@@ -73,7 +83,8 @@ if(args.Length==3&&args[0]=="--compare")
                         {
                             string? label=(string?)image["名称"];
                             string? stem=Path.GetFileNameWithoutExtension((string?)image["文件"]);
-                            if(string.IsNullOrWhiteSpace(label)||label==stem&&stem is {Length:>=5}&&stem.All(char.IsAsciiDigit))
+                            if(string.IsNullOrWhiteSpace(label)||!image.ContainsKey("存储文件名")&&
+                                label==stem&&stem is {Length:>=5}&&stem.All(char.IsAsciiDigit))
                             {if(label!=null)changed++;image["名称"]=null;}
                         }
                     }
@@ -222,6 +233,7 @@ try
         "unmapped remarks persist as a JSON null, never a display string");
     Require(File.ReadAllBytes(art[1].FilePath).SequenceEqual(psd),"unaltered artwork PSD bytes");
     byte[] png=File.ReadAllBytes(art[0].FilePath);
+    ConversionChecks.Run(png,Require);
     Require(png.AsSpan(0,8).SequenceEqual(new byte[]{137,80,78,71,13,10,26,10})&&png[25]==6,"embedded FFmpeg outputs RGBA PNG");
     var withComment=Path.Join(input,"注释.png");
     File.WriteAllBytes(withComment,[..png[..^12],..Convert.FromHexString("0000000e74455874436f6d6d656e7400456469746f72f355d940"),..png[^12..]]);
@@ -349,6 +361,7 @@ try
     LayerSamples.Run(Require);
     OCStudio.ClipboardApi.Run(Require);
     DatabaseChecks.Run(tmp,real,ppm,Require);
+    InterruptionChecks.Run(tmp,Require);
     SimilarityChecks.Run(tmp,Require);
     Regression.Run(tmp,real,Require);
     ReviewCases.Run(tmp,real,Require,Deny);

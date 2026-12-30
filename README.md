@@ -1,6 +1,21 @@
-# OC Studio 3.1.2
+# OC Studio 3.1.3
 
 OC Studio 是一个 Windows x64 本地角色资料库。它用 WinUI 3 展示角色档案、稿件、双视图、版权资料和购买的 PSD 模板。界面跟随系统主题、强调色与动画偏好。正式程序无需登录或联网，不绑定设备、地区或盘符。
+
+## 工程导航
+
+[应用入口](./App.cs) · [主窗口](./View/Shell/StudioWindow.cs) · [应用项目](./OCStudio.csproj) · [后端测试项目](./Tests/ArchiveChecks.csproj) · [构建脚本](./build.cmd)
+
+| 功能 | 核心逻辑 | 界面 |
+| --- | --- | --- |
+| 角色、稿件与模板 | [资料和命名](./Core/Catalog/) | [列表和卡片](./View/Library/) · [导入与编辑](./View/Editing/) |
+| 数据读写与迁移 | [数据库、文件流和锁](./Core/Storage/) | [资料库页面](./View/Protection/StorageOptions.cs) |
+| 访问保护和签名 | [保护与恢复](./Core/Protection/) · [数字签名](./Core/Signatures/) | [凭据、进度和验签](./View/Protection/) |
+| 图片与模板预览 | [转码和 PSD 图层](./Core/Media/) | [预览和缩略图](./View/Preview/) |
+| 相似图片 | [比对算法](./Core/Similarity/) | [扫描和对照](./View/Similarity/) |
+| 窗口与导航 | [原生组件加载](./NativeLoading.cs) | [窗口和命令](./View/Shell/) · [过渡与动画](./View/Motion/) |
+
+图标和图形资源位于 [Assets](./Assets/)，第三方许可集中在 [Assets/Licenses](./Assets/Licenses/)。内嵌 FFmpeg 位于 [Codec](./Codec/)。替换转码组件时，请同步核对 [Imports.cs](./Core/Media/Imports.cs) 中的摘要和许可资料。
 
 ## 运行与移动
 
@@ -40,7 +55,7 @@ bin\Release\net10.0-windows10.0.26100.0\win-x64\publish\OC Studio.exe
 
 新恢复密钥由 8 组六位数字组成，每组符合 [Microsoft 数字恢复密码格式](https://learn.microsoft.com/en-us/windows/win32/secprov/protectkeywithnumericalpassword-win32-encryptablevolume)。兼容先前创建的 11 位恢复码。应用只在设置时提供恢复数字，数据库保存受保护的恢复材料。独立保管恢复密钥，勿与 DB 一起分发。应用的分层保护方案与 BitLocker 卷格式不兼容。
 
-切换保护需要额外约一份完整库的空间。程序并行处理文件块，按事务写入同级隐藏工作目录，重新校验再切换。任务未完成时请保留所有工作文件。密码续作需要凭据，9D 加密中断后可使用已登记的公钥续写。此前未解锁的内容仍需凭据才能正常读取。取消任务要求重新验证。更改保护方式前请确认手中有安全的离线副本。
+切换保护需要额外约一份完整库的空间。程序并行处理文件块，按事务写入同级隐藏工作目录，重新校验再切换。任务未完成时请保留所有工作文件，并使用同版或更新的程序继续。已签名库的临时任务记录从 3.1.3 起包含两段可独立校验的内容，仍能读取 3.1.2 的任务。密码续作需要凭据，9D 加密中断后可使用已登记的公钥续写。此前未解锁的内容仍需凭据才能正常读取。取消任务要求重新验证并核对原库。更改保护方式前请确认手中有安全的离线副本。
 
 签名使用 YubiKey PIV 9C。签名前关闭使用同一资料库的其他窗口。签名期间独占数据库。出现「签名完成」后，点击「完成」退出。下一次打开时可手动验签。签名覆盖除预留签名字段外的整份数据库，公钥随索引加密保存。编辑或切换保护前会弹窗确认。取消时保留当前草稿，继续写入会保留旧签名并使它失效。移除签名须在解锁后确认。重新签名可使用另一把合适的 9C 钥匙。
 
@@ -51,22 +66,13 @@ bin\Release\net10.0-windows10.0.26100.0\win-x64\publish\OC Studio.exe
 ```powershell
 $checks = ".\Tests\bin\Release\net10.0\ArchiveChecks.dll"
 dotnet $checks
+dotnet $checks --transfer-stress
 dotnet $checks --audit-db "D:\示例库"
 dotnet $checks --audit-layers "D:\示例库"
 ```
 
-无参数检查只使用临时样本和软件模拟凭据。剪贴板检查使用私有内存替身。带参数的审核命令接收文件夹路径，适用于只用内置保护的库。启用了密码或硬件保护时请使用应用内完整性检查。检查输出可能包含本地文件名，请避免上传。旧目录工具包括 `--audit`、`--migrate`、`--compare`。迁移工具仅用于已复制的资料和新的空目标目录。应用内没有增量备份或覆盖恢复入口。
+无参数检查只使用临时样本和软件模拟凭据，包含三个独立进程在写入、签名和切换保护途中退出后的恢复验证。剪贴板检查使用私有内存替身。`--transfer-stress` 在系统临时目录生成 192 份合成原件，测试暂停、加保护、移除保护及逐件摘要核对。该项需要至少 3 GiB 可用临时空间，结束后清理样本。
 
-开发专用的 `-p:StudioProbe=true` 构建启用自动化测试入口。请只向它提供一次性样本。正式版不接受测试目录或测试视图参数。
+资料审核命令接收文件夹路径，适用于只用内置保护的库。启用了密码或硬件保护时请使用应用内完整性检查。检查输出可能包含本地文件名，请避免上传。旧目录工具包括 `--audit`、`--migrate`、`--compare`。迁移工具仅用于已复制的资料和新的空目标目录。应用内没有增量备份或覆盖恢复入口。
 
-| 源码 | 职责 |
-| --- | --- |
-| App.cs、NativeLoading.cs | 应用入口和运行时组件定位 |
-| Core/Archive.cs、Providers.cs、TemplateFolders.cs | 角色、稿件与模板目录 |
-| Core/LibraryDatabase.cs、DatabaseTransfer.cs、AssetStream.cs | 存储、读取和导出 |
-| Core/LibraryProtection.cs、ProtectionJob.cs、RecoveryKit.cs | 凭据、恢复及事务切换 |
-| Core/PivProtection.cs、PivSigning.cs、DatabaseSignature.cs | 硬件交互、签名与验签 |
-| Core/Psd.cs、PsdLayers.cs、LayerPixels.cs、LayerBlend.cs | PSD 校验、解码和图层预览 |
-| View/、Tests/ | WinUI 界面、自动化与回归用例 |
-
-第三方组件版本见项目文件及依赖锁，许可和说明位于 `Assets`。内嵌 FFmpeg 存放于 `Codec/ffmpeg.exe.zst`，替换构建时同步校对 `Core/Imports.cs` 的摘要和许可资料。
+[Check.cs](./Tests/Check.cs) 是后端测试入口。[Checks](./Tests/Checks/) 存放回归用例，[Tools](./Tests/Tools/) 提供样本、审计及迁移检查。[UI](./Tests/UI/) 下的界面检查仅在应用项目启用 `-p:StudioProbe=true` 时编译。请只向测试构建提供一次性样本。正式版不接受测试目录或测试视图参数。

@@ -5,8 +5,9 @@
     <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="..\Core\*.cs" />
-    <Compile Include="..\View\RecoveryClipboard.cs" />
+    <Compile Remove="UI\**\*.cs" />
+    <Compile Include="..\Core\**\*.cs" />
+    <Compile Include="..\View\Protection\RecoveryClipboard.cs" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
     <PackageReference Include="Yubico.YubiKey" Version="1.18.3" />
     <PackageReference Include="ZstdSharp.Port" Version="0.8.8" />
