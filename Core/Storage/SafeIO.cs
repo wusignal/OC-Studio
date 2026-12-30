@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using Microsoft.Win32.SafeHandles;
 using System.Text;
 using System.Text.Json;
@@ -22,14 +23,27 @@ internal readonly record struct Location(uint Volume, uint Hi, uint Lo)
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GetFileInformationByHandle(SafeFileHandle file, out FileInfoNative info);
 
-    public static Location Read(string path)
+    static FileInfoNative Inspect(string path,bool directory)
     {
         // BACKUP_SEMANTICS permits opening a directory. OPEN_REPARSE_POINT prevents following its final link.
         using var handle = OpenDir(path, 0x80, 7, 0, 3, 0x02200000, 0);
         if (handle.IsInvalid || !GetFileInformationByHandle(handle, out var info))
-            throw new IOException("无法读取资料夹，请检查资料库是否可用。");
-        if ((info.Attributes & 0x410) != 0x10) throw new IOException("只允许本地真实文件夹。");
+            throw new IOException(directory?"无法读取资料夹，请检查资料库是否可用。":"无法核对导出文件。");
+        if ((info.Attributes & 0x410) != (directory?0x10u:0u)) throw new IOException("路径类型不符，或指向了链接。");
+        return info;
+    }
+    public static Location Read(string path)
+    {
+        var info=Inspect(path,true);
         return new(info.Volume, info.Hi, info.Lo);
+    }
+    internal readonly record struct FileStamp(Location Id,ulong Size,ulong Modified,ulong Created);
+    internal static FileStamp ReadFile(string path)
+    {
+        var info=Inspect(path,false);
+        static ulong Parts(uint hi,uint lo)=>((ulong)hi<<32)|lo;
+        return new(new(info.Volume,info.Hi,info.Lo),Parts(info.SizeHi,info.SizeLo),
+            Parts(info.ModifiedHi,info.ModifiedLo),Parts(info.CreatedHi,info.CreatedLo));
     }
     public void Check(string path)
     {
@@ -178,11 +192,11 @@ internal static class SafeIO
         => System.Text.RegularExpressions.Regex.IsMatch(name, @"^(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[0-9¹²³]|LPT[0-9¹²³])(\.|$)",
             System.Text.RegularExpressions.RegexOptions.IgnoreCase|System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
-    public static string ExportName(string raw)
+    public static string ExportName(string raw,string fallback="模板")
     {
         var name = new string(raw.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c).Take(100).ToArray())
             .Trim(' ','.');
-        if (name.Length==0) return "模板";
+        if (name.Length==0) return fallback;
         if(char.IsHighSurrogate(name[^1])) name=name[..^1];
         return Reserved(name) ? "_"+name : name;
     }
@@ -214,7 +228,7 @@ internal sealed class Document
             {
                 if(snapshot.Index.Documents.TryGetValue(snapshot.Key(FilePath),out var mapped))
                 {
-                    baseline=Encode(mapped);Data=mapped.DeepClone().AsObject();
+                    baseline=Fingerprint(mapped);Data=mapped.DeepClone().AsObject();
                 }
                 return;
             }
@@ -250,24 +264,36 @@ internal sealed class Document
     internal static byte[] Encode(JsonObject value)
     {
         using var stream=new MemoryStream();
-        JsonSerializer.Serialize(stream,value,JsonOptions);stream.WriteByte(10);
-        if(stream.Length>Limit)
+        try
         {
-            stream.SetLength(0);stream.Position=0;
-            JsonSerializer.Serialize(stream,value,LibraryCatalog.Json);stream.WriteByte(10);
-            if(stream.Length>Limit)throw new IOException("配置过长，最多支持 4 MiB。");
+            JsonSerializer.Serialize(stream,value,JsonOptions);stream.WriteByte(10);
+            if(stream.Length>Limit)
+            {
+                stream.SetLength(0);stream.Position=0;
+                JsonSerializer.Serialize(stream,value,LibraryCatalog.Json);stream.WriteByte(10);
+                if(stream.Length>Limit)throw new IOException("配置过长，最多支持 4 MiB。");
+            }
+            return stream.ToArray();
         }
-        return stream.ToArray();
+        finally{CryptographicOperations.ZeroMemory(stream.GetBuffer());}
+    }
+    // The legacy folder format needs the old bytes for rollback. A database
+    // document only needs a comparison stamp, not a second plaintext copy.
+    internal static byte[] Fingerprint(JsonObject value)
+    {
+        var encoded=Encode(value);
+        try{return SHA256.HashData(encoded);}
+        finally{CryptographicOperations.ZeroMemory(encoded);}
     }
     internal void CheckDatabase(DbSnapshot snapshot)
     {
         if(Error!=null)throw new IOException(Error);
         if(snapshot!=database)throw new IOException("资料库来源不匹配。");
         var has=snapshot.Index.Documents.TryGetValue(snapshot.Key(FilePath),out var current);
-        if(has!=(baseline!=null)||has&&!baseline.AsSpan().SequenceEqual(Encode(current!)))
+        if(has!=(baseline!=null)||has&&!baseline.AsSpan().SequenceEqual(Fingerprint(current!)))
             throw new IOException("资料已经更新，请刷新后再试。");
     }
-    internal void Accept(JsonObject data,byte[] bytes){baseline=bytes;Data=data;}
+    internal void Accept(JsonObject data,byte[] stamp){baseline=stamp;Data=data;}
     public void Save(JsonObject value)
     {
         if(database!=null){database.Write(w=>w.Save(this,value));return;}

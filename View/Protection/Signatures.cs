@@ -40,7 +40,6 @@ sealed partial class StudioWindow
             Busy("正在准备签名…");
             var label=Txt("正在签名",24,Text,true);
             var panel=Stack(16,label,new ProgressBar{IsIndeterminate=true});
-            panel.Width=410;
             LockScreen(panel);
             var dispatcher=DispatcherQueue;
             try

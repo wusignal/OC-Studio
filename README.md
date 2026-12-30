@@ -1,4 +1,4 @@
-# OC Studio 3.1.3
+# OC Studio 3.1.5
 
 OC Studio 是一个 Windows x64 本地角色资料库。它用 WinUI 3 展示角色档案、稿件、双视图、版权资料和购买的 PSD 模板。界面跟随系统主题、强调色与动画偏好。正式程序无需登录或联网，不绑定设备、地区或盘符。
 
@@ -18,6 +18,10 @@ OC Studio 是一个 Windows x64 本地角色资料库。它用 WinUI 3 展示角
 图标和图形资源位于 [Assets](./Assets/)，第三方许可集中在 [Assets/Licenses](./Assets/Licenses/)。内嵌 FFmpeg 位于 [Codec](./Codec/)。替换转码组件时，请同步核对 [Imports.cs](./Core/Media/Imports.cs) 中的摘要和许可资料。
 
 ## 运行与移动
+
+每个资料库目录只运行一个实例。再次启动会请求已有窗口还原并激活。锁定时仍需原凭证。不同目录的库可以并行打开。实例锁和唤醒事件由 Windows 管理，程序退出后不在磁盘上留下锁文件。
+
+窗口按内容区的实际宽度调整卡片列数、筛选栏和预览侧栏。页面内的返回键位于标题左侧，按 Esc 也可以返回。模板和稿件中的 PSD 均有图层入口。图层组、剪辑蒙版和图层蒙版按文件记录显示。点击图层缩略图可单独查看，更多菜单支持显示全部图层、展开或折叠所有组。缩略图只在当前预览会话中按需生成。
 
 将发布的 EXE 放到可写文件夹，双击启动。程序以实际 EXE 所在目录为准，只读取同级的 `OC Studio.db`。缺少该文件时会新建空库，其他 DB 和旧资料目录不参与自动导入。程序遇到已有文件无法识别、卷异常或残留的数据库日志时会提示处理。请保留现场文件。
 
@@ -62,6 +66,8 @@ bin\Release\net10.0-windows10.0.26100.0\win-x64\publish\OC Studio.exe
 摘要和签名可用于核验内容。仅凭同一数据库内的公钥无法独立证明签名人身份或排除整库被替换。请另行保存可信副本及必要的公钥标识。临时工作文件隐藏属性不提供访问控制。进程在解锁后必须能读取原件。程序会尽快释放密钥、清空可控的图片与运算缓冲，但不能保证操作系统、显存、托管文本、外部剪贴板工具、转储或存储介质没有残留。
 
 ## 验证与开发
+
+[自适应布局](./View/Shell/AdaptiveLayout.cs) 和 [实例锁](./Core/Storage/StudioInstance.cs) 的独立检查位于 [InstanceChecks.cs](./Tests/Checks/InstanceChecks.cs)。测试构建的 `--preview-window --view modal-hit`、`image-hit` 和 `workflows` 模式使用一次性样本。按钮测试在调用控件前先检查 XAML 命中结果，不向桌面注入鼠标或键盘输入。
 
 ```powershell
 $checks = ".\Tests\bin\Release\net10.0\ArchiveChecks.dll"

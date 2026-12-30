@@ -19,7 +19,6 @@ sealed partial class StudioWindow
     Button SimilarButton(bool compact=false)
     {
         const string tip="检查全库相似图片，包括所有角色的稿件和购买的模板";
-        if(Inner<686)return Tool(Glyph.Copy,tip,()=>_=ShowSimilar());
         var button=Btn(Glyph.Copy,"相似图片",()=>_=ShowSimilar(),false,tip);
         if(compact)button.Style=(Style)Application.Current.Resources["SubtleButtonStyle"];
         return button;
@@ -78,9 +77,9 @@ sealed partial class StudioWindow
         CancellationTokenSource? pictures=null;
         try
         {
-            var width=Math.Clamp(root.ActualWidth-155,412,872);
+            var width=AdaptiveLayout.DialogWidth(root.ActualWidth,872);
             var dialog=new ContentDialog{XamlRoot=root.XamlRoot,Title="相似图片",CloseButtonText="关闭",SecondaryButtonText="重新检查"};
-            dialog.Resources["ContentDialogMaxWidth"]=width+64;
+            dialog.Resources["ContentDialogMaxWidth"]=936d;
             var surface=new Grid{Width=width};
             dialog.Content=surface;
             var progress=new ProgressBar{Minimum=0,Maximum=1};
@@ -91,6 +90,15 @@ sealed partial class StudioWindow
             PicturePair[] pairs=[];
             var compare=new Grid();
             var regions=new List<FrameworkElement>();
+            var photos=new List<Grid>(2);
+            Action? fitControls=null;
+            double SideHeight()=>Math.Clamp(root.ActualHeight-(surface.Width<580?448:397),84,326);
+            void Fit(object sender,SizeChangedEventArgs args)
+            {
+                surface.Width=AdaptiveLayout.DialogWidth(args.NewSize.Width,872);
+                foreach(var photo in photos)photo.Height=SideHeight();
+                fitControls?.Invoke();
+            }
             var differences=new CheckBox();
             var summary=Txt("",13,Sub);
             var zoomButton=new Button();
@@ -117,8 +125,9 @@ sealed partial class StudioWindow
             Grid Side(Media m,PicturePrint print,CancellationToken token)
             {
                 var side=Rows(0,0);side.RowSpacing=10;
-                double height=Math.Clamp(root.ActualHeight-397,128,326);
+                double height=SideHeight();
                 var photo=new Grid{Height=height,CornerRadius=new(6),Padding=new(9),Background=Fill(Mat)};
+                photos.Add(photo);
                 var image=new Image{Stretch=Stretch.Uniform,HorizontalAlignment=H.Stretch,VerticalAlignment=V.Stretch};
                 var hint=Txt("正在加载…",12,Sub);hint.HorizontalAlignment=H.Center;
                 Put(photo,hint);
@@ -145,7 +154,7 @@ sealed partial class StudioWindow
                 if(pairs.Length==0||matching!=null||similarities==null)return;
                 index=(index+direction+pairs.Length)%pairs.Length;
                 var pair=pairs[index];
-                regions.Clear();
+                regions.Clear();photos.Clear();
                 bool local=pair.HasLocations;
                 differences.Visibility=local?Visibility.Visible:Visibility.Collapsed;
                 var a=pair.First;var b=pair.Second;
@@ -194,7 +203,10 @@ sealed partial class StudioWindow
                 var all=result.Pairs.Where(pair=>focus==null||pair.Includes(focus)).ToArray();
                 pairs=focus==null?BestMatches(all):all;
                 index=0;compare=new Grid();position=Txt("",13,Sub,true);
-                var top=Columns(-1,0,0,0);top.ColumnSpacing=10;
+                var top=Columns(-1,0);top.ColumnSpacing=6;
+                top.RowDefinitions.Add(new(){Height=GridLength.Auto});
+                top.RowDefinitions.Add(new(){Height=GridLength.Auto});
+                var options=Columns(-1,0);options.ColumnSpacing=5;Put(top,options,1);
                 string title=focus!=null?"与 "+focus.Label+" 相似的图片":
                     $"已检查 {result.Prints.Count} 张    ·    {result.Marked.Count} 张相似";
                 var heading=Txt(title,14,Text,true);Tip(heading,title);Put(top,heading);
@@ -212,7 +224,7 @@ sealed partial class StudioWindow
                 {
                     var pager=Row(7,ActionButton(Glyph.Left,"上一对",()=>Display(-1)),position,
                         ActionButton(Glyph.Right,"下一对",()=>Display(1)));
-                    Put(top,pager,3);pager.Visibility=pairs.Length>1?Visibility.Visible:Visibility.Collapsed;
+                    Put(options,pager,1);pager.Visibility=pairs.Length>1?Visibility.Visible:Visibility.Collapsed;
                     if(all.Length>1)
                     {
                         var modes=new List<(string Title,PicturePair[] List)>();
@@ -240,7 +252,7 @@ sealed partial class StudioWindow
                                 pager.Visibility=pairs.Length>1?Visibility.Visible:Visibility.Collapsed;
                                 Display(0);Appear(compare,0,4,140);
                             };
-                            Put(top,mode,2);
+                            Put(options,mode);
                         }
                     }
                     layout.Children.Add(compare);
@@ -255,6 +267,13 @@ sealed partial class StudioWindow
                     Display(0);
                 }
                 else layout.Children.Add(Box(Txt(result.Prints.Count<2?"可供比对的图片不足两张。":"未发现高度相似的图片。",14,Sub,false,true),7,Mat,17));
+                fitControls=()=>{
+                    bool narrow=surface.Width<580*TextScale||result.Skipped.Count>0;
+                    Grid.SetRow(options,narrow?1:0);Grid.SetColumn(options,narrow?0:1);Grid.SetColumnSpan(options,narrow?2:1);
+                    options.Margin=new(0,narrow&&options.Children.Count>0?6:0,0,0);
+                    layout.Spacing=narrow?7:14;
+                };
+                fitControls();
                 Replace(surface,layout);Appear(layout,0,5,170);
             }
             dialog.SecondaryButtonClick+=(sender,e)=>{
@@ -269,7 +288,8 @@ sealed partial class StudioWindow
             updateReview=Draw;
             if(similarities==null&&matching==null)_=ScanPictures();
             else Draw();
-            await ShowDialog(dialog);
+            root.SizeChanged+=Fit;
+            try{await ShowDialog(dialog);}finally{root.SizeChanged-=Fit;}
             if(exportAfter!=null&&!closed)DispatcherQueue.TryEnqueue(()=>_=ExportMedia(exportAfter));
         }
         catch(Exception ex){Fail(ex);}

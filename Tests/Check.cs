@@ -8,6 +8,11 @@ static void Require(bool ok,string name)
     Console.WriteLine("PASS  "+name);
 }
 
+if(args is ["--instance-fixture",var instanceRun])
+{
+    Environment.ExitCode=InstanceChecks.Child(instanceRun);
+    return;
+}
 if(args is ["--transfer-stress"])
 {
     TransferStress.Run(Require);
@@ -171,6 +176,7 @@ try
     string dir=SafeIO.Child(tmp,"sample",true);
     string input=SafeIO.Child(tmp,"input",true);
     string dest=SafeIO.Child(tmp,"out",true);
+    InstanceChecks.Run(tmp,Require);
     Require(!Directory.EnumerateFileSystemEntries(dir).Any(),"arbitrary empty directory");
     var db=new Archive(dir);
     Require(db.People.Count==0&&db.Templates.Count==0,"read empty archive");

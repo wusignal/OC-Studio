@@ -9,7 +9,7 @@ sealed partial class StudioWindow
     bool recovered;
     void LockScreen(FrameworkElement contents,bool replace=true)
     {
-        locked=true;StopFlight();filterTimer.Stop();resizeTimer.Stop();ResetMatches(true);
+        locked=true;StopFlight();filterTimer.Stop();ResetMatches(true);
         if(frame.Visibility==Visibility.Visible)ResetPanelMotion(frame);
         frame.Visibility=status.Visibility=Visibility.Collapsed;
         caption.IsPaneToggleButtonVisible=false;
@@ -17,8 +17,9 @@ sealed partial class StudioWindow
         {
             Put(root,securityPage,0,1);Grid.SetRowSpan(securityPage,2);
         }
-        SetBackVisible(false);
-        contents.MaxWidth=475;contents.HorizontalAlignment=H.Center;contents.VerticalAlignment=V.Center;
+        pageBack=previewBack=null;
+        contents.MaxWidth=475;contents.HorizontalAlignment=H.Stretch;contents.VerticalAlignment=V.Center;
+        contents.Margin=new(16,0,16,0);
         if(replace)ChangeContent(securityPage,contents);else Replace(securityPage,contents);
     }
     void LeaveLock()
@@ -53,7 +54,7 @@ sealed partial class StudioWindow
         frame.IsEnabled=false;
         frame.MenuItems.Clear();frame.FooterMenuItems.Clear();frame.PaneFooter=null;links.Clear();
         header.Children.Clear();filters.Children.Clear();body.Children.Clear();
-        search=null;profileExtras.Clear();
+        search=null;profileExtras.Clear();fitHeader=fitTools=null;fitGallery=null;
         windowLease?.Dispose();windowLease=null;
     }
 
@@ -70,6 +71,8 @@ sealed partial class StudioWindow
         if(error!=null)group.Children.Add(Txt(error,14,Sub,false,true));
         if(failedJob!=null)
             controls.Children.Insert(1,LocalButton(Glyph.Left,"验证并撤回任务",()=>_=RollBackJob(failedJob)));
+        group.SizeChanged+=(_,e)=>controls.Orientation=e.NewSize.Width<(failedJob!=null?410:226)*TextScale?
+            Orientation.Vertical:Orientation.Horizontal;
         group.Children.Add(controls);
         LockScreen(group);
 #if STUDIO_PROBE

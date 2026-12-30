@@ -1,36 +1,8 @@
-using Microsoft.UI.Xaml.Hosting;
-using System.Numerics;
-
 namespace OCStudio;
 
 sealed partial class StudioWindow
 {
     Grid? nextDialogShade;
-
-    // Motion and opacity need different easing. If both use the short, fast
-    // navigation curve, most of the text appears within a single frame.
-    void MoveDialog(FrameworkElement element,float offset,int ms,bool leave=false)
-    {
-        if(offset!=0)ElementCompositionPreview.SetIsTranslationEnabled(element,true);
-        var visual=ElementCompositionPreview.GetElementVisual(element);
-        var compositor=visual.Compositor;
-        var length=TimeSpan.FromMilliseconds(Duration(ms));
-        var fade=compositor.CreateScalarKeyFrameAnimation();
-        fade.Duration=length;
-        if(leave)fade.InsertExpressionKeyFrame(0,"this.StartingValue");
-        else fade.InsertKeyFrame(0,0);
-        fade.InsertKeyFrame(1,leave?0:1,compositor.CreateCubicBezierEasingFunction(new(.26f,.08f),new(.34f,1)));
-        visual.StartAnimation("Opacity",fade);
-        if(offset==0)return;
-        var travel=compositor.CreateVector3KeyFrameAnimation();
-        travel.Duration=length;
-        var delta=new Vector3(0,offset,0);
-        if(leave)travel.InsertExpressionKeyFrame(0,"this.StartingValue");
-        else travel.InsertKeyFrame(0,delta);
-        travel.InsertKeyFrame(1,leave?delta:Vector3.Zero,
-            compositor.CreateCubicBezierEasingFunction(new(.19f,.56f),new(.32f,1)));
-        visual.StartAnimation("Translation",travel);
-    }
 
     // Between two adjacent dialogs WinUI destroys and recreates its popup.
     // Hold one themed shade across that gap. If the next step is cancelled,
@@ -49,8 +21,8 @@ sealed partial class StudioWindow
         if(!DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,Release))Release();
     }
 
-    // ContentDialog reparents LayoutRoot into a Popup. Animate its actual
-    // surface, so the title, body and commands always travel together.
+    // Leave popup input, animation and dismissal with WinUI. A compositor-only
+    // fade on BackgroundElement can make a visible dialog fail XAML hit tests.
     async Task<ContentDialogResult> ShowDialog(ContentDialog dialog,Func<ContentDialogResult,bool>? follows=null)
     {
         if(!Animations)return await dialog.ShowAsync();
@@ -106,11 +78,10 @@ sealed partial class StudioWindow
                     Grid.SetRowSpan(backdrop,root.RowDefinitions.Count);
                     Microsoft.UI.Xaml.Controls.Canvas.SetZIndex(backdrop,100);
                     Put(root,backdrop);
-                    MoveDialog(backdrop,0,205);
+                    Appear(backdrop,0,0,205,.04f);
                 }
                 else backdrop.Background=fill;
             }
-            MoveDialog(card,12,260);
             Program.Trace("modal enter");
         }
         void Loaded(object sender,RoutedEventArgs args)=>Enter();
@@ -119,26 +90,11 @@ sealed partial class StudioWindow
             Enter();
             if(surface==null)DispatcherQueue.TryEnqueue(Enter);
         }
-        async void Closing(ContentDialog sender,ContentDialogClosingEventArgs args)
+        void Closing(ContentDialog sender,ContentDialogClosingEventArgs args)
         {
-            // Registered after validation. A blocked submit, an in-place
-            // countdown or a validation error must leave the dialog visible.
-            if(args.Cancel||!Animations||surface==null||!surface.IsLoaded)return;
-            if(leaving){args.Cancel=true;return;}
+            if(args.Cancel)return;
             leaving=true;
-            const int fade=180;
             carry=backdrop!=null&&follows?.Invoke(args.Result)==true;
-            // Keep the popup in place for the visible part of the fade. The native
-            // close transition can run under the tail instead of adding a pause.
-            var pending=args.GetDeferral();
-            try
-            {
-                MoveDialog(surface,5,fade,true);
-                if(!carry&&backdrop!=null)MoveDialog(backdrop,0,fade,true);
-                Program.Trace("modal leave");
-                await Task.Delay(Duration(fade)-90);
-            }
-            finally{pending.Complete();}
         }
         dialog.Loaded+=Loaded;dialog.Opened+=Opened;dialog.Closing+=Closing;
         try{return await dialog.ShowAsync();}
@@ -149,12 +105,11 @@ sealed partial class StudioWindow
             // A declined warning can present the same form again.
             if(!closed)
             {
-                if(surface!=null)ResetPanelMotion(surface);
                 if(shade!=null)shade.Opacity=originalOpacity;
                 if(backdrop!=null)
                 {
                     if(carry)HoldDialogShade(backdrop);
-                    else root.Children.Remove(backdrop);
+                    else {Depart(backdrop,0,0,120);root.Children.Remove(backdrop);}
                 }
             }
         }

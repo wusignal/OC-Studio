@@ -144,7 +144,8 @@ sealed partial class StudioWindow
                 if(allowRecovery)dialog.SecondaryButtonText=recovery?"返回":"使用恢复密钥";
                 var main=Input(label);
                 var repeated=setup!=null?Input("确认密码"):null;
-                var fields=Stack(13);fields.Width=Math.Min(406,root.ActualWidth-130);
+                var fields=Stack(13);fields.Width=AdaptiveLayout.DialogWidth(root.ActualWidth,406);
+                void Fit(object sender,SizeChangedEventArgs args)=>fields.Width=AdaptiveLayout.DialogWidth(args.NewSize.Width,406);
                 var progress=Txt("",13,Sub,false,true);
                 var error=Txt("",13,Alert,false,true);error.Visibility=Visibility.Collapsed;
                 AutomationProperties.SetLiveSetting(error,Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Assertive);
@@ -269,12 +270,13 @@ sealed partial class StudioWindow
                     }
                 };
                 ContentDialogResult chosen;
+                root.SizeChanged+=Fit;
                 try
                 {
                     chosen=await ShowDialog(dialog,r=>r==ContentDialogResult.Secondary||
                         r==ContentDialogResult.Primary&&setup!=null);
                 }
-                finally{probe.Cancel();main.Password="";if(repeated!=null)repeated.Password="";}
+                finally{root.SizeChanged-=Fit;probe.Cancel();main.Password="";if(repeated!=null)repeated.Password="";}
                 if(closed){result?.Access.Dispose();return null;}
                 if(chosen==ContentDialogResult.Primary)return result;
                 result?.Access.Dispose();

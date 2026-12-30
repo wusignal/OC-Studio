@@ -101,6 +101,8 @@ sealed partial class StudioWindow
             {
                 var next=FindControls<Button>(popup).First(b=>b.Content as string==button);
                 if(!next.IsEnabled)throw new InvalidOperationException("Disabled: "+button);
+                if(popup is not UIElement scope||!HitsElement(scope,next))
+                    throw new InvalidOperationException("Unreachable dialog button: "+button);
                 Invoke(next);
                 await operation.WaitAsync(TimeSpan.FromSeconds(25));
                 await Settle();
@@ -360,6 +362,14 @@ sealed partial class StudioWindow
             Program.Trace("PASS all workflow interactions");
         }
         catch(Exception ex){Program.Trace("FAIL "+ex);}
+        finally
+        {
+            if(!closed)
+            {
+                if(busy||dialogOpen||HasDraft)Application.Current.Exit();
+                else Close();
+            }
+        }
     }
 }
 #endif

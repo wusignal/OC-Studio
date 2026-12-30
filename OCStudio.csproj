@@ -5,7 +5,7 @@
     <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
     <RootNamespace>OCStudio</RootNamespace>
     <AssemblyName>OC Studio</AssemblyName>
-    <Version>3.1.3</Version>
+    <Version>3.1.5</Version>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <PlatformTarget>x64</PlatformTarget>
     <DefaultItemExcludes>$(DefaultItemExcludes);Tests\**;Tools\**;发布\**;build.cmd;README.md</DefaultItemExcludes>
@@ -41,6 +41,7 @@
     <PackageReference Include="ZstdSharp.Port" Version="0.8.8" />
     <Compile Remove="Tests\**;Tools\**" />
     <Compile Include="Tests\UI\**\*.cs" Condition="'$(StudioProbe)'=='true'" />
+    <Compile Include="Tests\Tools\LayerSamples.cs" Condition="'$(StudioProbe)'=='true'" />
     <EmbeddedResource Include="Assets\OCStudio.png" LogicalName="OCStudio.png" />
     <None Remove="Assets\**\*;Codec\**\*;Tests\**;Tools\**;发布\**;build.cmd;README.md" />
     <Content Remove="Assets\**\*;Codec\**\*;Tests\**;Tools\**;发布\**;build.cmd;README.md" />

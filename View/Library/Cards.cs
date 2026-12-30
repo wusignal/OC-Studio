@@ -6,7 +6,9 @@ sealed partial class StudioWindow
     {
         moveSelected=null;
         var tools=Columns(-1,0);
-        var left=Row(Small?5:9);var right=Row(Small?4:7);
+        var left=Row(6);var right=Row(5);
+        ComboBox? grouping=null;
+        TextBlock? total=null;
         if(!selecting)
         {
             if(!IsPeople&&!IsProviders&&CurrentArea is Area.Art or Area.Views or Area.Templates)
@@ -15,7 +17,7 @@ sealed partial class StudioWindow
         }
         if(person!=null&&area==Area.Art&&person.ArtGroups is { Length:>0 } groups)
         {
-            var chooser=new ComboBox{Width=Math.Clamp(Inner*.21,132,220),VerticalAlignment=V.Center};
+            var chooser=grouping=new ComboBox{MinWidth=0,VerticalAlignment=V.Center};
             AutomationProperties.SetName(chooser,"按分组筛选稿件");
             chooser.Items.Add("全部分组");chooser.Items.Add("未分组");
             foreach(var name in groups)chooser.Items.Add(name);
@@ -41,13 +43,29 @@ sealed partial class StudioWindow
             }
         }
         if(person!=null&&(query.Trim().Length>0||groupFilter!=null))
-            left.Children.Add(Txt(area is Area.Art or Area.Views?$"{count} 张":$"{count} 个文件",12,Hint));
+            left.Children.Add(total=Txt(area is Area.Art or Area.Views?$"{count} 张":$"{count} 个文件",12,Hint));
         if(IsPeople||IsProviders||CurrentArea is not (Area.Rights or Area.Other))
         {
             right.Children.Add(Tool(Glyph.Grid,"卡片视图",()=>SwitchLayout(false),!listMode));
             right.Children.Add(Tool(Glyph.List,"列表视图",()=>SwitchLayout(true),listMode));
         }
-        Put(tools,left);Put(tools,right,1);return tools;
+        Put(tools,left);Put(tools,right,1);
+        fitTools=size=>{
+            if(search==null)return;
+            bool split=size.SplitFilters(person!=null||provider!=null,selecting);
+            Grid.SetColumnSpan(search,split?2:1);
+            Grid.SetRow(filters,split?1:0);Grid.SetColumn(filters,split?0:1);
+            Grid.SetColumnSpan(filters,split?2:1);
+            search.Width=split?double.NaN:Math.Clamp(size.Inner*(person==null?.36:.31),130,310);
+            search.Margin=split?new(0,0,0,6):new(0,0,size.Small?6:12,0);
+            if(grouping!=null)grouping.Width=Math.Clamp(size.Inner*.21,108,210);
+            if(total!=null)total.Visibility=size.Inner<850*size.Scale?Visibility.Collapsed:Visibility.Visible;
+            left.Spacing=right.Spacing=size.Small?3:7;
+            FitActions(right,size.Inner<920*size.Scale);
+            FitActions(left,size.Small,selecting&&size.Narrow);
+        };
+        fitTools(Metrics);
+        return tools;
     }
 
     void SwitchLayout(bool rows)
@@ -68,7 +86,9 @@ sealed partial class StudioWindow
     Grid Tile(FrameworkElement content,string title,Action click,Media? file=null)
     {
         var grid=new Grid{VerticalAlignment=V.Top,Background=Fill(Panel),BorderBrush=Fill(Line),BorderThickness=new(1),CornerRadius=new(8)};
-        Put(grid,content);Tip(grid,title);
+        // A native ToolTip attached to the whole hit target can stay over the
+        // viewer after the card has been hidden. Keep its accessible label.
+        Put(grid,content);AutomationProperties.SetName(grid,title);
         cardActions.Add(grid,new TileAction(click,file));
         return grid;
     }
@@ -104,10 +124,15 @@ sealed partial class StudioWindow
         }
         else
         {
-            var vertical=Rows(0,0);
-            var size=Math.Clamp(width*.54,130,232);
+            var vertical=Rows(-1,0);
+            var size=Math.Clamp(width*.50,124,216);
             portrait=Portrait(p,size);
-            var backdrop=new Border{Child=portrait,Padding=Pad(8,21),Background=Fill(Mat),CornerRadius=new(7,7,0,0)};
+            var backdrop=new Border{Child=portrait,Padding=Pad(8,8),Background=Fill(Mat),CornerRadius=new(7,7,0,0)};
+            backdrop.SizeChanged+=(_,e)=>{
+                var d=Math.Clamp(Math.Min(e.NewSize.Height-26,e.NewSize.Width*.50),32,216);
+                var picture=(PersonPicture)portrait.Content;
+                picture.Width=picture.Height=d;portrait.CornerRadius=new(d/2+4);
+            };
             Put(vertical,backdrop);
             text.Margin=new(narrow?12:18,15,narrow?12:18,17);
             Put(vertical,text,0,1);
@@ -130,23 +155,22 @@ sealed partial class StudioWindow
         Put(line,new Border{Width=42,Height=42,CornerRadius=new(8),Background=Fill(Tint),Child=Icon(owner==""?Glyph.Folder:Glyph.Store,21,Accent)});
         Put(line,Stack(4,Txt(name,17,Text,true),Txt(sub,12,Sub)),1);
         Put(line,Icon(Glyph.Right,14,Accent),2);
-        var v=Rows(0,0);Put(v,line);
+        var v=Rows(0,-1);Put(v,line);
         if(!listMode)
         {
-            int n=Math.Min(files.Length,width>740?5:width>570?4:width>340?3:2);
+            int n=Math.Min(files.Length,3);
             var photo=Columns(Enumerable.Repeat(-1d,Math.Max(1,n)).ToArray());
             photo.ColumnSpacing=9;photo.Margin=new(15,3,15,15);
-            var height=width>620?195:127;
             if(files.Length==0)
             {
-                var empty=new Border{Height=height,Background=Fill(Mat),CornerRadius=new(10),
+                var empty=new Border{Background=Fill(Mat),CornerRadius=new(10),
                     Child=Txt("进入后可导入 PSD",13,Hint)};
                 ((TextBlock)empty.Child).HorizontalAlignment=H.Center;
                 Put(photo,empty);
             }
             for(int i=0;i<n;i++)
             {
-                Put(photo,Preview(files[i],height,9,6),i);
+                Put(photo,Preview(files[i],150,9,6,stretch:true),i);
                 if(i==n-1&&files.Length>n)
                 {
                     var amount=Txt($"+{files.Length-n}",19,Text,true);amount.HorizontalAlignment=H.Center;
@@ -161,7 +185,7 @@ sealed partial class StudioWindow
     }
 
     string PictureMark(Media m)=>similarities?.Copies.Contains(m)==true?"原件相同":"相似";
-    string Caption(Media m,bool mark=true)
+    string Caption(Media m,bool mark=true,bool price=true,bool fileDetails=true)
     {
         List<string> bits=[];
         if(m.IsView&&m.Label!="双视图")bits.Add("双视图");
@@ -169,23 +193,24 @@ sealed partial class StudioWindow
         if(m.Area==Area.Templates)bits.Add(Rules.ProviderTitle(m.TemplatePath).Replace("/"," › "));
         if(m.Info.Group.Length>0)bits.Add(m.Info.Group);
         if(m.Info.Artist.Length>0)bits.Add("画师 "+m.Info.Artist);
-        if(m.Info.Price.Length>0)bits.Add("¥ "+m.Info.Price);
+        if(price&&m.Info.Price.Length>0)bits.Add("¥ "+m.Info.Price);
         if(m.Info.Date.Length>0)bits.Add(m.Info.Date);
-        if(bits.Count==0)bits.Add(m.Ext.TrimStart('.').ToUpperInvariant());
-        if(m.Area==Area.Art)bits.Insert(0,Rules.Size(m.Size));else bits.Add(Rules.Size(m.Size));
+        if(fileDetails)
+        {
+            if(bits.Count==0&&m.Area!=Area.Art)bits.Add(m.Ext.TrimStart('.').ToUpperInvariant());
+            if(m.Area==Area.Art)bits.Insert(0,Rules.Size(m.Size));else bits.Add(Rules.Size(m.Size));
+        }
         if(mark&&IsMarked(m))bits.Insert(0,PictureMark(m));
         return string.Join("  ·  ",bits);
     }
 
-    double PhotoHeight(double width)=>area==Area.Views&&person!=null?Math.Clamp(width*.37,165,340):
-        Math.Clamp(width*(person!=null?.595:.762),140,290);
     static bool HasPreview(Media m)=>m.IsImage&&m.Area is Area.Templates or Area.Art or Area.Views;
 
     // Reserve the exact size so GridView can scroll to any item before its picture is decoded.
     // Only the slots currently realized by the native panel own images and action buttons.
     FrameworkElement FileSlot(Media m,double width,bool rows)
     {
-        var slot=new Grid{Height=rows?(HasPreview(m)?80:72):PhotoHeight(width)+66};
+        var slot=new Grid{MinHeight=rows?(HasPreview(m)?80:72):160};
         void Redraw()
         {
             AutomationProperties.SetName(slot,m.Label+" · "+Caption(m));
@@ -202,7 +227,8 @@ sealed partial class StudioWindow
     {
         Button? edit=null;
         string heading=m.Label;
-        string sub=Caption(m,rows);
+        bool showPrice=m.Area==Area.Art&&!string.IsNullOrWhiteSpace(m.Info.Price);
+        string sub=Caption(m,rows,price:!showPrice);
         string ext=m.Ext.TrimStart('.').ToUpperInvariant();
         void Click()=>Inspect(m);
         var actions=Row(4);
@@ -212,15 +238,27 @@ sealed partial class StudioWindow
             if(m.Area==Area.Templates)
             {
                 actions.Children.Add(Tool(Glyph.Edit,"重命名模板",()=>_=EditTemplate(m)));
-                if(rows||width>295)actions.Children.Add(Tool(Glyph.Move,"移动到",()=>_=ChangeProvider([m])));
+                actions.Children.Add(Tool(Glyph.Move,"移动到",()=>_=ChangeProvider([m])));
                 actions.Children.Add(Tool(Glyph.Download,"导出 PSD 原件",()=>_=ExportOne(m,false)));
             }
             if(m.Area is Area.Art or Area.Views)actions.Children.Add(edit=Tool(Glyph.Edit,"编辑图片信息",()=>_=EditInfo(m)));
             if(rows&&m.Area!=Area.Templates)actions.Children.Add(LocateTool(m));
         }
-        var label=Stack(4,Txt(heading,14,Text,true),Txt(sub,12,Hint));label.VerticalAlignment=V.Center;
+        var title=Txt(heading,14,Text,true);
+        var label=Stack(4,title);
+        if(showPrice)
+        {
+            // Keep amounts intact at small card widths. Long metadata can
+            // ellipsize in the flexible column without chopping the price.
+            var line=Columns(-1,0);line.ColumnSpacing=8;
+            Put(line,Txt(sub,12,Hint));
+            Put(line,Txt("¥ "+m.Info.Price,12,Sub),1);
+            label.Children.Add(line);
+        }
+        else label.Children.Add(Txt(sub,12,Hint));
+        label.VerticalAlignment=V.Center;
         Grid tile;
-        string tip=heading+"\n"+sub;
+        string tip=heading+"\n"+(showPrice?Caption(m,rows):sub);
         if(rows)
         {
             bool picture=HasPreview(m);
@@ -229,14 +267,35 @@ sealed partial class StudioWindow
             if(picture)Put(line,Preview(m,62,5,2));
             else Put(line,new Border{CornerRadius=new(5),Background=Fill(Mat),Height=43,
                 Child=Icon(m.IsImage?Glyph.Photo:Glyph.Doc,20,Sub)});
-            Put(line,label,1);if(!sub.StartsWith(ext+"  ·  "))Put(line,Txt(ext,12,Hint),2);
+            Put(line,label,1);
+            var extension=Txt(ext,12,Hint);
+            if(!sub.StartsWith(ext+"  ·  "))Put(line,extension,2);
             tile=Tile(line,tip,Click,m);Float(tile,actions,9,picture?22:18);
+            var overflow=!selecting&&actions.Children.Count>1?Tool(Glyph.More,"文件选项",()=>{}):null;
+            if(overflow!=null)
+            {
+                overflow.Visibility=Visibility.Collapsed;
+                overflow.Click+=(_,_)=>{if(!busy&&!dialogOpen)FileMenu(m).ShowAt(overflow);};
+                Float(tile,overflow,9,picture?22:18);
+            }
+            line.SizeChanged+=(_,e)=>{
+                bool narrow=e.NewSize.Width<495*TextScale;
+                extension.Visibility=narrow?Visibility.Collapsed:Visibility.Visible;
+                line.ColumnSpacing=narrow?7:14;
+                int n=actions.Children.Count;
+                if(overflow!=null)
+                {
+                    actions.Visibility=narrow?Visibility.Collapsed:Visibility.Visible;
+                    overflow.Visibility=narrow?Visibility.Visible:Visibility.Collapsed;
+                    if(narrow)n=1;
+                }
+                line.Padding=new(selecting?52:narrow?8:14,7,16+n*38,7);
+            };
         }
         else
         {
-            var frame=Rows(0,64);
-            double height=PhotoHeight(width);
-            var photo=Preview(m,height,12,9);if(photo is Grid image)image.CornerRadius=new(7,7,0,0);
+            var frame=Rows(-1,Math.Ceiling(64*TextScale));
+            var photo=Preview(m,area==Area.Views?300:240,12,9,stretch:true);if(photo is Grid image)image.CornerRadius=new(7,7,0,0);
             Put(frame,photo);
             if(IsMarked(m))
             {
@@ -247,7 +306,17 @@ sealed partial class StudioWindow
             }
             label.Margin=new(13,0,13+actions.Children.Count*38,0);Put(frame,label,0,1);
             tile=Tile(frame,tip,Click,m);
+            tile.VerticalAlignment=V.Stretch;
             Float(tile,actions,9,16);
+            if(m.Area==Area.Templates&&!selecting)
+            {
+                var move=actions.Children[1];
+                tile.SizeChanged+=(_,e)=>{
+                    bool tight=e.NewSize.Width<300*TextScale;
+                    move.Visibility=tight?Visibility.Collapsed:Visibility.Visible;
+                    label.Margin=new(13,0,13+(tight?2:3)*38,0);
+                };
+            }
 
         }
         if(selecting)SelectionSurface(tile,m,rows);

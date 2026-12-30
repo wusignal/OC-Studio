@@ -167,7 +167,7 @@ sealed partial class StudioWindow
             Choice("降序",descending,()=>descending=true);
         }
         var label=art&&sortMode==OrderBy.Number?"默认顺序":"按"+(art&&sortMode==OrderBy.Name?"文件名":SortName(sortMode))+(descending?"降序":"升序");
-        var control=Pill(Glyph.Sort,Small?"排序":label,()=>{});
+        var control=Pill(Glyph.Sort,label,()=>{});
         control.Flyout=menu;
         Tip(control,label);
         return control;

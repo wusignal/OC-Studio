@@ -169,9 +169,9 @@ sealed partial class StudioWindow
         return button;
     }
 
-    FrameworkElement Preview(Media? media,double height,double radius=7,int pad=10,CancellationToken? persistent=null)
+    FrameworkElement Preview(Media? media,double height,double radius=7,int pad=10,CancellationToken? persistent=null,bool stretch=false)
     {
-        var grid=new Grid{Background=Fill(Mat),Height=height,CornerRadius=new(Math.Min(radius,7)),Padding=new(pad)};
+        var grid=new Grid{Background=Fill(Mat),Height=stretch?double.NaN:height,CornerRadius=new(Math.Min(radius,7)),Padding=new(pad)};
         var fallback=Icon(media==null?Glyph.Photo:Glyph.Album,Math.Clamp(height*.17,16,34),Hint);
         Put(grid,fallback);
         if(media==null)return grid;

@@ -25,12 +25,15 @@ internal static class Program
         View=args.SkipWhile(s=>s!="--view").Skip(1).FirstOrDefault()??"";
         if(Probe&&Environment.GetEnvironmentVariable("OC_TEST_ROOT") is {Length:>0} testRoot)
             Root=Path.GetFullPath(testRoot);
-        using var scratch=Probe&&View is "editing" or "editing-db"?new EditorFixture(View=="editing-db"):null;
+        using var scratch=Probe&&View is "editing" or "editing-db" or "image-hit"?new EditorFixture(View!="editing"):null;
         if(scratch!=null)Root=scratch.Folder;
-        using var workflow=Probe&&View is "workflows" or "compact-workflows"?new WorkflowFixture():null;
+        using var workflow=Probe&&View is "workflows" or "compact-workflows" or "modal-hit"?new WorkflowFixture():null;
         if(workflow!=null)Root=workflow.Folder;
 #endif
         Trace("run");
+        // Only the primary process starts XAML or opens the database.
+        using var instance=new StudioInstance(Root);
+        if(!instance.Primary)return 0;
         #if STUDIO_PROBE
         if(Probe)
         {
@@ -44,7 +47,7 @@ internal static class Program
         {
             SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread()));
             Trace("app");
-            _app = new StudioApp();
+            _app = new StudioApp { Instance=instance };
         });
         return 0;
     }
@@ -53,7 +56,8 @@ internal static class Program
 
 public sealed partial class StudioApp : Application
 {
-    private Window? window;
+    internal StudioInstance? Instance {get;init;}
+    private StudioWindow? window;
     public StudioApp()
     {
         if(Program.Probe) UnhandledException += (_,args)=>Console.Error.WriteLine(args.Exception.ToString());
@@ -64,6 +68,8 @@ public sealed partial class StudioApp : Application
     {
         Program.Trace("launch");
         window = new StudioWindow();
+        var queue=window.DispatcherQueue;
+        Instance?.Listen(()=>queue.TryEnqueue(()=>window?.RestoreInstance()));
         if (Program.Probe) window.AppWindow.Show(false); else window.Activate();
         NativeLoading.Initialize();
         Program.Trace("activated");

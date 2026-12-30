@@ -240,29 +240,19 @@ internal sealed partial class Archive
         string RelativeFolder(string path)=>!singleRoot?path:path.IndexOf('/') is int n&&n>=0?path[(n+1)..]:"";
         var layout=new ExportRoots(sources.Names.Concat(sources.Folders).Select(RelativeFolder),
             items.Where(m=>RelativeFolder(m.TemplatePath).Length==0).Select(m=>m.NameOnDisk));
-        var pid=Location.Read(parent);
-        var target=SafeIO.Unique(parent,SafeIO.ExportName(label),true);
-        var stage=Path.Combine(parent,$".oc-export-{Guid.NewGuid():N}");
-        if(Path.Exists(stage))throw new IOException("临时文件夹已存在。");
-        Directory.CreateDirectory(stage);
-        var id=Location.Read(stage);
-        List<string>written=[],folders=[];
-        string Place(string folder)
-        {
-            var path=stage;
-            var parts=layout.Folder(RelativeFolder(folder)).Split('/',StringSplitOptions.RemoveEmptyEntries);
-            foreach(string component in parts)
+        return ExportWorkspace.Export(parent,SafeIO.ExportName(label),job=>{
+            var stage=job.Root;
+            string Place(string folder)
             {
-                id.Check(stage);
-                SafeIO.ValidateName(component);
-                var next=Path.Join(path,component);
-                if(!Directory.Exists(next))folders.Add(next);
-                path=SafeIO.Child(path,component,true);
+                var path=stage;
+                var parts=layout.Folder(RelativeFolder(folder)).Split('/',StringSplitOptions.RemoveEmptyEntries);
+                foreach(string component in parts)
+                {
+                    SafeIO.ValidateName(component);
+                    path=job.Child(path,component);
+                }
+                return path;
             }
-            return path;
-        }
-        try
-        {
             var output=new Origins(stage);
             if(singleRoot&&items[0].Source.Length>0&&items.Count==Templates.Count(t=>t.Source==items[0].Source))
             {
@@ -274,32 +264,18 @@ internal sealed partial class Archive
             }
             foreach(var m in items)
             {
-                Volume.Check(Root);id.Check(stage);
+                Volume.Check(Root);job.Check();
                 if(Database!=null)CheckTemplate(m);
                 if(!Templates.Contains(m)||(sources.Files.GetValueOrDefault(m.Relative)??"")!=m.TemplatePath)
                     throw new IOException("来源表发生变化，请先刷新。");
                 output.NoteFolder(m.TemplatePath);
                 var path=SafeIO.Unique(Place(m.TemplatePath),m.NameOnDisk);
                 ExportPsd(m,path);
-                written.Add(path);
+                job.Record(path);
                 output.Files.Add(Path.GetRelativePath(stage,path).Replace('\\','/'),m.TemplatePath);
             }
-            output.Save();written.Add(output.Doc.FilePath);
-            sources.Doc.Check();pid.Check(parent);id.Check(stage);
-            Directory.Move(stage,target);
-            return target;
-        }
-        catch
-        {
-            try
-            {
-                pid.Check(parent);id.Check(stage);
-                foreach(var path in written){SafeIO.CheckAncestors(Path.GetDirectoryName(path)!);File.Delete(path);}
-                foreach(string dir in folders.AsEnumerable().Reverse()){SafeIO.CheckAncestors(dir);Directory.Delete(dir);}
-                Directory.Delete(stage);
-            }
-            catch(IOException){}
-            throw;
-        }
+            output.Save();job.Record(output.Doc.FilePath);
+            sources.Doc.Check();
+        });
     }
 }

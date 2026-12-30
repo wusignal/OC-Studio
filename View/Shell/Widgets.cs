@@ -156,6 +156,20 @@ sealed partial class StudioWindow
         if(!active)b.Style=(Style)Application.Current.Resources["SubtleButtonStyle"];
         return b;
     }
+    static void CompactLabel(Button b,bool iconOnly)
+    {
+        if(b.Content is not StackPanel p||p.Children.LastOrDefault() is not TextBlock label)return;
+        var desired=iconOnly?Visibility.Collapsed:Visibility.Visible;
+        if(label.Visibility==desired)return;
+        label.Visibility=desired;
+        if(iconOnly){b.MinWidth=0;b.Width=34;b.Padding=new(0);}
+        else{b.ClearValue(FrameworkElement.MinWidthProperty);b.ClearValue(FrameworkElement.WidthProperty);b.ClearValue(Control.PaddingProperty);}
+    }
+    static void FitActions(StackPanel bar,bool compact,bool all=false)
+    {
+        foreach(var button in bar.Children.OfType<Button>())
+            CompactLabel(button,all||compact&&button.Style!=(Style)Application.Current.Resources["AccentButtonStyle"]);
+    }
     ScrollViewer Scroll(UIElement child)=>new(){Content=child,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,
         VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollMode=ScrollMode.Disabled,
         VerticalScrollMode=ScrollMode.Auto,HorizontalContentAlignment=H.Stretch,IsTabStop=false};

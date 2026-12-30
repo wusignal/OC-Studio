@@ -6,10 +6,15 @@ namespace OCStudio;
 
 sealed partial class StudioWindow
 {
-    readonly Grid backSlot=new(){Width=0,Height=32,VerticalAlignment=V.Center,HorizontalAlignment=H.Left};
-    Button? navBack;
-    Storyboard? backMotion;
-    bool backWanted;
+    Button? pageBack,previewBack;
+    Button? navBack=>viewer==null?pageBack:previewBack;
+    Grid WithBack(UIElement heading)
+    {
+        var row=Columns(0,-1);row.ColumnSpacing=8;
+        pageBack=Tool(Glyph.Back,"返回  Esc",Back,false,40);
+        Put(row,pageBack);Put(row,heading,1);
+        return row;
+    }
     bool Animations=>!closed&&(
 #if STUDIO_PROBE
         (Program.Probe&&Program.View.Contains("motion-"))||
@@ -25,53 +30,13 @@ sealed partial class StudioWindow
 
     void SetupNavigationButtons()
     {
-        // The native title bar lays out LeftHeader immediately AFTER the pane toggle.
         caption.Resources["TitleBarExpandedHeight"]=32d;
         caption.IsBackButtonVisible=false;
-        navBack=new Button{Style=(Style)Application.Current.Resources["TitleBarBackButtonStyle"],
-            Width=40,Height=28,Margin=new(2),HorizontalAlignment=H.Left,IsTabStop=false,IsEnabled=false};
-        Wire(navBack,"返回  Esc",Back);
-        var translate=new TranslateTransform();
-        navBack.RenderTransform=translate;
-        var clip=new RectangleGeometry();
-        backSlot.Clip=clip;
-        backSlot.SizeChanged+=(_,e)=>{
-            var size=e.NewSize;
-            clip.Rect=new Rect(0,0,Math.Max(0,size.Width),Math.Max(0,size.Height));
-            double t=Math.Clamp(size.Width/44,0,1);
-            translate.X=-20*(1-t);
-            navBack.Opacity=Math.Min(1,t*1.5);
-            // The native title bar caches its passthrough rectangles. Update the hit area
-            // with the layout slot, including the final zero-width frame on return.
-            if(!closed&&caption.IsLoaded)caption.RecomputeDragRegions();
-        };
-        Put(backSlot,navBack);caption.LeftHeader=backSlot;
         caption.PaneToggleRequested+=(_,_)=>{
             if(busy||dialogOpen||locked)return;
             if(viewer!=null)AfterEditing(()=>{CloseViewer();frame.IsPaneOpen=true;});
             else frame.IsPaneOpen=!frame.IsPaneOpen;
         };
-    }
-
-    void SetBackVisible(bool visible)
-    {
-        if(navBack==null||visible==backWanted)return;
-        backWanted=visible;
-        navBack.IsTabStop=navBack.IsEnabled=visible;
-        double to=visible?44:0;
-        double from=backSlot.Width;
-        backMotion?.Stop();backMotion=null;
-        backSlot.Width=to;
-        if(!Animations||!backSlot.IsLoaded||Math.Abs(from-to)<.2)return;
-        // Animate this small layout slot so the real title and hit targets travel together.
-        var move=new DoubleAnimation{
-            From=from,To=to,EnableDependentAnimation=true,
-            EasingFunction=new CubicEase{EasingMode=EasingMode.EaseOut},
-            Duration=TimeSpan.FromMilliseconds(Duration(visible?245:205)),FillBehavior=FillBehavior.Stop};
-        Storyboard.SetTarget(move,backSlot);Storyboard.SetTargetProperty(move,"Width");
-        var story=backMotion=new Storyboard();story.Children.Add(move);
-        story.Completed+=(_,_)=>{if(backMotion==story)backMotion=null;};
-        story.Begin();
     }
 
     sealed record Landmarks(FrameworkElement Portrait,TextBlock Label);
@@ -106,6 +71,8 @@ sealed partial class StudioWindow
         }
         else
         {
+            // Never leave a hit-testable surface at a compositor base value of zero.
+            opacity=Math.Max(.02f,opacity);
             fade.InsertKeyFrame(0,opacity);
             if(hold>0)fade.InsertKeyFrame(hold,opacity);
             else if(opacity<.15f)fade.InsertKeyFrame(.2f,.12f);

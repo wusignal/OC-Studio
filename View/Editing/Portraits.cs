@@ -55,7 +55,13 @@ sealed partial class StudioWindow
             var placeholder=Txt("",14,Sub,false,true);placeholder.HorizontalAlignment=H.Center;
             var host=new Grid();
             Put(host,list);Put(host,placeholder);
-            var layout=Stack(10,filter,host,note);layout.Width=460;dialog.Content=layout;
+            var layout=Stack(10,filter,host,note);dialog.Content=layout;
+            void Fit(object? sender,SizeChangedEventArgs? args)
+            {
+                layout.Width=AdaptiveLayout.DialogWidth(root.ActualWidth,460);
+                list.Height=Math.Clamp(root.ActualHeight-313,96,387);
+            }
+            Fit(null,null);
             var media=new Dictionary<object,Media>();
             bool updating=false;
             void Describe()
@@ -99,13 +105,14 @@ sealed partial class StudioWindow
             filter.TextChanged+=(_,_)=>Restart(timer);
             dialog.Opened+=(_,_)=>{if(list.SelectedItem!=null)list.ScrollIntoView(list.SelectedItem);};
             Draw();
+            root.SizeChanged+=Fit;
             try
             {
                 var result=await ShowDialog(dialog);
                 if(result==ContentDialogResult.Secondary){choice=null;confirm=true;}
                 else if(result==ContentDialogResult.Primary&&choice!=null)confirm=true;
             }
-            finally{timer.Stop();}
+            finally{root.SizeChanged-=Fit;timer.Stop();}
         }
         catch(Exception ex){Fail(ex);}
         finally{stop.Cancel();dialogOpen=false;}

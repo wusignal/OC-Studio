@@ -94,8 +94,10 @@ sealed partial class StudioWindow
         filterBar.Visibility=Visibility.Collapsed;
         filterBar.Children.Clear();Put(filterBar,filters,1);
         filters.Children.Clear();roleCards.Clear();
-        var title=Txt("资料库与保护",Small?22:26,Text,true);
-        Replace(header,title);
+        var title=Txt("资料库与保护",26,Text,true);
+        fitHeader=size=>title.FontSize=size.Small?22:26;
+        fitHeader(Metrics);
+        Replace(header,WithBack(title));
         var list=Stack(9);list.Padding=new(0,5,12,24);
         // The ScrollViewer already constrains the content to its viewport.
         // A separate maximum on its stretched child offsets it on wide screens.
@@ -110,6 +112,8 @@ sealed partial class StudioWindow
         void Item(string icon,string name,string? detail,params UIElement[] actions)
         {
             var row=Columns(34,-1,0);row.ColumnSpacing=12;
+            row.RowDefinitions.Add(new(){Height=GridLength.Auto});
+            row.RowDefinitions.Add(new(){Height=GridLength.Auto});
             row.MinHeight=42;row.Padding=new(2,0,1,0);
             Put(row,Icon(icon,19,Text));
             var names=Stack(3,Txt(name,15,Text,true));names.VerticalAlignment=V.Center;
@@ -117,6 +121,15 @@ sealed partial class StudioWindow
             Put(row,names,1);
             var actionsRow=Row(8,actions);actionsRow.VerticalAlignment=V.Center;
             Put(row,actionsRow,2);
+            row.SizeChanged+=(_,e)=>{
+                bool wrap=e.NewSize.Width<(actions.Length>1?464:320)*TextScale;
+                Grid.SetColumnSpan(names,wrap?2:1);
+                Grid.SetRow(actionsRow,wrap?1:0);Grid.SetColumn(actionsRow,wrap?0:2);
+                Grid.SetColumnSpan(actionsRow,wrap?3:1);
+                actionsRow.HorizontalAlignment=H.Right;
+                actionsRow.Margin=new(0,wrap?9:0,0,0);
+                FitActions(actionsRow,false,actions.Length>1&&e.NewSize.Width<244*TextScale);
+            };
             list.Children.Add(Box(row,8,Panel,13));
         }
         if(storage==null)

@@ -59,8 +59,8 @@ sealed partial class StudioWindow
         }
         else
         {
-            layout=Rows(0,64);
-            var picture=new Border{Height=PhotoHeight(width),Child=Icon(Glyph.Folder,48,Accent),Background=Fill(Tint),CornerRadius=new(7,7,0,0)};
+            layout=Rows(-1,Math.Ceiling(64*TextScale));
+            var picture=new Border{Child=Icon(Glyph.Folder,48,Accent),Background=Fill(Tint),CornerRadius=new(7,7,0,0)};
             Put(layout,picture);
             var footer=Columns(-1,0);footer.Padding=new(13,0,9,0);
             Put(footer,text);Put(footer,more,1);Put(layout,footer,0,1);

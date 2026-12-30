@@ -20,7 +20,7 @@ sealed partial class StudioWindow : Window
     readonly Windows.UI.ViewManagement.UISettings settings=new();
     readonly Grid pageHost=new(),status=new();
     Grid page=new(),header=new(),filterBar=Columns(0,-1),filters=new(),body=new();
-    readonly DispatcherQueueTimer resizeTimer,filterTimer,cardTimer;
+    readonly DispatcherQueueTimer filterTimer,cardTimer;
     readonly CancellationTokenSource lifetime=new();
     Core.Archive? library;
     LibraryDatabase? storage;
@@ -68,9 +68,12 @@ sealed partial class StudioWindow : Window
     string? alert;
     bool alertIsError;
     string? operation;
-    bool Small=>pageHost.ActualWidth>0&&pageHost.ActualWidth<790;
-    double Inner=>Math.Max(380,(pageHost.ActualWidth>0?pageHost.ActualWidth:940)-2*Inset);
-    double Inset=>Small?16:24;
+    double TextScale=>Math.Clamp(settings.TextScaleFactor,1,2.25);
+    AdaptiveLayout Metrics=>new(pageHost.ActualWidth>0?pageHost.ActualWidth:940,
+        pageHost.ActualHeight>0?pageHost.ActualHeight:700,TextScale);
+    double Inner=>Metrics.Inner;
+    Action<AdaptiveLayout>? fitHeader,fitTools;
+    Action? fitGallery;
     string PageTitle=>section switch{PageKind.People=>"角色图鉴",PageKind.Providers=>"购买的模板",_=>tag};
     bool IsPeople=>person==null&&section is PageKind.People or PageKind.Tag;
     bool IsProviders=>section==PageKind.Providers&&provider==null;
@@ -90,7 +93,6 @@ sealed partial class StudioWindow : Window
             if(links.TryGetValue(entry,out var dest))Navigate(dest.page,dest.name);
             if(frame.DisplayMode!=NavigationViewDisplayMode.Expanded)frame.IsPaneOpen=false;
         };
-        resizeTimer=Once(125,()=>{if(!closed&&viewer==null)Reflow();});
         filterTimer=Once(45,()=>{if(!closed&&viewer==null)ShowResults();});
         cardTimer=DispatcherQueue.CreateTimer();
         cardTimer.Interval=TimeSpan.FromSeconds(4);
@@ -107,18 +109,25 @@ sealed partial class StudioWindow : Window
         int h=(int)Math.Min(795*scale,work.Height*.94);
         if(Program.Probe&&Program.View.StartsWith("compact-")){w=(int)(845*scale);h=(int)(595*scale);}
         AppWindow.MoveAndResize(new RectInt32(work.X+(work.Width-w)/2,work.Y+(work.Height-h)/2,w,h));
-        if(AppWindow.Presenter is OverlappedPresenter pres)
+        void MinimumSize()
         {
-            pres.PreferredMinimumWidth=Math.Min((int)(830*scale),work.Width);
-            pres.PreferredMinimumHeight=Math.Min((int)(554*scale),work.Height);
+            if(AppWindow.Presenter is not OverlappedPresenter pres)return;
+            var bounds=DisplayArea.GetFromWindowId(AppWindow.Id,DisplayAreaFallback.Nearest)?.WorkArea??work;
+            var dpi=GetDpiForWindow(hwnd)/96d;
+            pres.PreferredMinimumWidth=Math.Min((int)(384*dpi),bounds.Width);
+            pres.PreferredMinimumHeight=Math.Min((int)(432*dpi),bounds.Height);
         }
+        MinimumSize();
+        AppWindow.Changed+=(_,e)=>{if(!closed&&e.DidPositionChange)MinimumSize();};
         InstallIcons(hwnd);
         root.ActualThemeChanged+=(_,_)=>DispatcherQueue.TryEnqueue(ThemeUpdated);
         settings.ColorValuesChanged+=ColorsChanged;
-        pageHost.SizeChanged+=(_,e)=>{
-            if(Math.Abs(e.NewSize.Width-e.PreviousSize.Width)>.25||Math.Abs(e.NewSize.Height-e.PreviousSize.Height)>.25)
-                Restart(resizeTimer);
+        pageHost.SizeChanged+=(_,_)=>Reflow();
+        root.SizeChanged+=(_,e)=>{
+            var subtitle=e.NewSize.Width<500*TextScale?"":"角色资料库";
+            if(caption.Subtitle!=subtitle)caption.Subtitle=subtitle;
         };
+        settings.TextScaleFactorChanged+=TextScaleChanged;
         root.AddHandler(UIElement.KeyDownEvent,new KeyEventHandler(KeyDown),true);
         AppWindow.Closing+=(_,e)=>{
             if(activeTransfer!=null){e.Cancel=true;SuspendTransfer();return;}
@@ -127,7 +136,7 @@ sealed partial class StudioWindow : Window
             else if(HasDraft){e.Cancel=true;AfterEditing(Close);}
         };
         Closed+=(_,_)=>{
-            closed=true;StopFlight();noticeTimer?.Stop();lifetime.Cancel();ResetMatches(true);storage?.Dispose();resizeTimer.Stop();filterTimer.Stop();cardTimer.Stop();settings.ColorValuesChanged-=ColorsChanged;
+            closed=true;StopFlight();noticeTimer?.Stop();lifetime.Cancel();ResetMatches(true);storage?.Dispose();settings.TextScaleFactorChanged-=TextScaleChanged;filterTimer.Stop();cardTimer.Stop();settings.ColorValuesChanged-=ColorsChanged;
             previewToken.Cancel();viewToken?.Cancel();DropLayers();EndImageSession();ReleaseIcons();windowLease?.Dispose();windowLease=null;
         };
         ApplyColors();
@@ -136,6 +145,15 @@ sealed partial class StudioWindow : Window
     }
 
     [DllImport("user32")]static extern uint GetDpiForWindow(nint window);
+    [DllImport("user32")]static extern bool SetForegroundWindow(nint window);
+    internal void RestoreInstance()
+    {
+        if(closed)return;
+        if(AppWindow.Presenter is OverlappedPresenter {State:OverlappedPresenterState.Minimized} presenter)
+            presenter.Restore();
+        Activate();
+        SetForegroundWindow(WindowNative.GetWindowHandle(this));
+    }
     [DllImport("shell32.dll",CharSet=CharSet.Unicode)]static extern uint ExtractIconEx(string file,int index,out IntPtr big,out IntPtr small,uint count);
     [DllImport("user32.dll",EntryPoint="SendMessageW")]static extern nint SendIcon(nint hwnd,uint message,nint type,nint handle);
     [DllImport("user32.dll")]static extern bool DestroyIcon(nint handle);
@@ -217,13 +235,17 @@ sealed partial class StudioWindow : Window
         t.ButtonBackgroundColor=MColors.Transparent;t.ButtonInactiveBackgroundColor=MColors.Transparent;
         t.ButtonForegroundColor=Text;t.ButtonInactiveForegroundColor=Sub;
     }
-    double layoutWidth=-1,layoutHeight=-1;
+    void TextScaleChanged(Windows.UI.ViewManagement.UISettings sender,object args)=>DispatcherQueue.TryEnqueue(Reflow);
     void Reflow()
     {
-        if(locked||closed)return;
-        if(Math.Abs(pageHost.ActualWidth-layoutWidth)<1&&Math.Abs(root.ActualHeight-layoutHeight)<1)return;
-        layoutWidth=pageHost.ActualWidth;layoutHeight=root.ActualHeight;
-        if(library!=null)ShowPage(preserveScroll:true);
+        if(locked||closed||viewer!=null||pageHost.ActualWidth<1)return;
+        var size=Metrics;
+        if(currentFlight!=null&&Math.Abs(page.ActualWidth-pageHost.ActualWidth)>1)StopFlight();
+        page.Padding=new(size.Inset,size.Short?8:person!=null&&!settingsOpen?14:24,size.Inset,0);
+        page.RowSpacing=size.Short?7:size.Narrow?9:13;
+        fitHeader?.Invoke(size);
+        fitTools?.Invoke(size);
+        fitGallery?.Invoke();
     }
     int lastState=-1;
     bool? statusWanted;
@@ -264,7 +286,6 @@ sealed partial class StudioWindow : Window
     {
         frame.SelectedItem=settingsOpen?null:links.FirstOrDefault(pair=>pair.Value.page==section&&
             (section!=PageKind.Tag||pair.Value.name==tag)).Key;
-        SetBackVisible(settingsOpen||viewer!=null||person!=null||provider!=null);
     }
     void OpenStorageSettings()
     {

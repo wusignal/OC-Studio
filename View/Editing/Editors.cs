@@ -54,8 +54,8 @@ sealed partial class StudioWindow
             void Fit()
             {
                 // The message stays above both buttons, even when the window shrinks while editing.
-                layout.Width=Math.Clamp(root.ActualWidth-124,260,450);
-                layout.MaxHeight=Math.Clamp(root.ActualHeight-216,165,555);
+                layout.Width=AdaptiveLayout.DialogWidth(root.ActualWidth,450);
+                layout.MaxHeight=Math.Clamp(root.ActualHeight-216,100,555);
                 if(multiline==null)return;
                 // Keep the biography inside the viewport. Only its text needs to scroll at normal font sizes.
                 contents.Spacing=layout.MaxHeight<420?8:13;
@@ -261,6 +261,9 @@ sealed partial class StudioWindow
             return button;
         }
         bool creating=false;
+        newName.Loaded+=(_,_)=>{
+            if(creating&&newName.IsLoaded&&!closed)newName.Focus(FocusState.Keyboard);
+        };
         void DrawGroup(bool create)
         {
             creating=create;
@@ -269,7 +272,6 @@ sealed partial class StudioWindow
             {
                 Put(picker,newName);
                 Put(picker,GroupSwitch(false),1);
-                if(picker.IsLoaded)DispatcherQueue.TryEnqueue(()=>{if(newName.IsLoaded)newName.Focus(FocusState.Keyboard);});
             }
             else
             {
@@ -298,7 +300,10 @@ sealed partial class StudioWindow
         else fields.Children.Add(Pair(name,artist));
         fields.Children.Add(Pair(price,date));
         fields.Children.Add(Stack(5,Txt("所属分组",13,Sub,true),picker));
-        string ReadGroup()=>creating?newName.Text.Trim():group.SelectedIndex>0?existing[group.SelectedIndex-1]:"";
+        string SelectedGroup()=>group.SelectedIndex>0?existing[group.SelectedIndex-1]:"";
+        // Switching the picker alone is not an edit. The explicit “未分组”
+        // entry is the only way to remove the current group.
+        string ReadGroup()=>creating&&!string.IsNullOrWhiteSpace(newName.Text)?newName.Text.Trim():SelectedGroup();
         PictureInfo Read()=>new(multiple?"":name.Text.Trim(),
             artist.Text.Trim(),price.Text.Trim(),date.Text.Trim(),ReadGroup());
         var initial=Read();
@@ -307,7 +312,7 @@ sealed partial class StudioWindow
             var result=Read();
             if(creating)
             {
-                if(result.Group.Length==0)throw new ArgumentException("请填写新分组名称。");
+                if(string.IsNullOrWhiteSpace(newName.Text))throw new ArgumentException("请填写新分组名称。");
                 if(result.Group is "未分组" or "全部分组")throw new ArgumentException("请换个分组名称，以免和筛选选项混淆。");
                 if(existing.Contains(result.Group))throw new ArgumentException("此分组已存在，请点「选择已有」选择它。");
             }
@@ -319,7 +324,7 @@ sealed partial class StudioWindow
             foreach(var field in new[]{name,artist,price,date,newName})field.TextChanged+=(_,_)=>stateChanged!();
         }
         group.SelectionChanged+=(_,_)=>(stateChanged??dialogEdited)?.Invoke();
-        bool Dirty()=>Read()!=initial||creating&&newName.Text.Length>0;
+        bool Dirty()=>Read()!=initial||creating&&!string.IsNullOrWhiteSpace(newName.Text);
         return new(fields,Validated,Dirty,newGroup?newName:multiple?artist:name);
     }
 

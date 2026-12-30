@@ -22,6 +22,9 @@ internal static class ConsistencyChecks
             else failed.Add(name);
         }
         Branches(root,Test);
+        DocumentIsolation(root,Test);
+        ScopedExport(root,psd,Test);
+        InterruptedExport(root,Test);
         Mapping(root,psd,Test);
         TemplateChecks.Run(root,psd,Test);
         Journals(root,Test);
@@ -57,6 +60,107 @@ internal static class ConsistencyChecks
         fresh.Save(fresh.Profile with{Bio="第二次提交"});
         fresh.Database!.Check();
         test(new Archive(a,first).People.Single().Profile.Bio=="第二次提交","successive commits advance the active snapshot");
+    }
+
+    static void DocumentIsolation(string root,Action<bool,string> test)
+    {
+        string dir=SafeIO.Child(root,"document-isolation",true);
+        LibraryDatabase.CreateIfMissing(dir);
+        using var store=Open(dir);
+        new Archive(dir,store).CreatePerson(new("独立草稿"));
+        var person=new Archive(dir,store).People.Single();
+        var snapshot=person.Database!;
+        var key=snapshot.Key(person.Info.FilePath);
+        var doc=person.Info.Data.DeepClone().AsObject();
+        doc["扩展"]=new JsonObject{["状态"]="已提交"};
+        person.Info.Save(doc);
+        string Status(LibraryCatalog catalog)=>catalog.Documents[key]["扩展"]!["状态"]!.GetValue<string>();
+        doc["扩展"]!["状态"]="调用方编辑";
+        test(Status(snapshot.Index)=="已提交"&&person.Info.Data["扩展"]!["状态"]!.GetValue<string>()=="已提交",
+            "the submitted JSON object cannot mutate a saved document");
+        person.Info.Data["扩展"]!["状态"]="放弃的草稿";
+        test(Status(snapshot.Index)=="已提交","editing a nested form field cannot change the active catalog before save");
+        person.Config.Save(person.Config.Data);
+        test(Status(store.Load().Index)=="已提交","saving a different document never commits an unrelated draft");
+
+        var current=store.Load();
+        var prior=Status(current.Index);
+        test(Rejected<IOException>(()=>current.Write(w=>{
+            w.Index.Documents[key]["扩展"]!["状态"]="不应生效";
+            throw new IOException("intentional rollback");
+        }))&&Status(current.Index)==prior,"failed transaction discards nested edits in the in-memory snapshot");
+        current.Write(w=>w.Add(Rules.Rights+"/独立/样本.txt",new MemoryStream([1])));
+        test(Status(store.Load().Index)==prior,"later writes cannot resurrect a rolled-back JSON change");
+    }
+
+    static void ScopedExport(string root,string psd,Action<bool,string> test)
+    {
+        string dir=SafeIO.Child(root,"scoped-export",true);
+        LibraryDatabase.CreateIfMissing(dir);
+        using var store=Open(dir);
+        var app=new Archive(dir,store);
+        string ok=Path.GetFileName(app.CreatePerson(new("甲方")));
+        string other=Path.GetFileName(app.CreatePerson(new("乙方")));
+        app=new Archive(dir,store);
+        var person=app.People.Single(p=>p.FolderName==ok);
+        app.Import(person,Area.Art,[psd],new("春日"));
+        string first=Rules.Characters+"/"+ok+"/"+Rules.Collection+"/";
+        string second=Rules.Characters+"/"+other+"/"+Rules.Config;
+        var snap=store.Load();
+        snap.Write(w=>w.Add(first+"春日.psd/保留.txt",new MemoryStream([7,8,9])));
+        try
+        {
+            var path=store.Export(snap,dir,ok);
+            test(File.Exists(Path.Join(path,first,"春日 (2).psd"))&&File.ReadAllBytes(Path.Join(path,first,"春日.psd/保留.txt")).SequenceEqual(new byte[]{7,8,9}),
+                "mapped artwork names avoid directories occupied by nested attachments");
+        }
+        catch(IOException){test(false,"an attachment folder blocks a mapped artwork export");}
+        catch(UnauthorizedAccessException){test(false,"a mapped name collides with an attachment directory");}
+        snap.Write(w=>w.Index.Documents[second]=new JsonObject{["图片"]=new JsonArray("invalid record")});
+        try
+        {
+            string path=store.Export(snap,dir,ok);
+            test(Directory.Exists(Path.Join(path,Rules.Characters,ok))&&!Directory.Exists(Path.Join(path,Rules.Characters,other)),
+                "exporting one role ignores malformed image records belonging to other roles");
+        }
+        catch(Exception ex) when(ex is InvalidOperationException or InvalidDataException or ArgumentException or IOException or UnauthorizedAccessException)
+        {test(false,"a fault in an unrelated role blocks exporting a healthy one");}
+        test(!Directory.EnumerateDirectories(dir,".oc-export-*").Any(),"failed exports leave no partially published directories");
+    }
+
+    static void InterruptedExport(string root,Action<bool,string> test)
+    {
+        var dir=SafeIO.Child(root,"interrupted-export",true);
+        LibraryDatabase.CreateIfMissing(dir);
+        using var db=Open(dir);
+        var snapshot=db.Load();
+        const string prefix=Rules.Rights+"/示例/";
+        snapshot.Write(w=>{
+            w.Add(prefix+"a.txt",new MemoryStream([1]));
+            w.Add(prefix+"b.txt",new MemoryStream([2]));
+        });
+        string Stage()=>Directory.GetDirectories(dir,".oc-export-*").Single();
+        test(Rejected<IOException>(()=>db.Export(snapshot,dir,progress:(n,_)=>{
+            if(n==1)throw new IOException("stop");
+        }))&&!Directory.EnumerateDirectories(dir).Any(),"failed export removes the files it created");
+        string changed="",untouched="";
+        bool message=false;
+        try
+        {
+            db.Export(snapshot,dir,progress:(n,_)=>{
+                if(n!=2)return;
+                string stage=Stage();
+                changed=Path.Join(stage,prefix,"a.txt");
+                untouched=Path.Join(stage,prefix,"b.txt");
+                File.WriteAllText(changed,"external edit");
+                throw new IOException("stop");
+            });
+        }
+        catch(IOException ex){message=ex.Message.Contains(".oc-export-");}
+        test(File.Exists(changed)&&File.ReadAllText(changed)=="external edit"&&!File.Exists(untouched),
+            "aborting an export keeps externally changed files and removes the remaining originals");
+        test(message,"an incomplete cleanup identifies the remaining plaintext export folder");
+        db.Verify();
     }
 
     static void Mapping(string root,string psd,Action<bool,string> test)

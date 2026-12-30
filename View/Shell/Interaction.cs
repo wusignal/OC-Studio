@@ -245,6 +245,8 @@ sealed partial class StudioWindow
             }
         }
         if(v=="workflows"&&WorkflowFixture.Current!=null){_=ExerciseWorkflows();return;}
+        if(v=="modal-hit"&&WorkflowFixture.Current!=null){_=CheckDialogInput();return;}
+        if(v=="image-hit"&&EditorFixture.Current==Program.Root){_=CheckImageInput();return;}
         if(library==null||library.People.Count==0)return;
         var first=library.People[0];
         switch(v)

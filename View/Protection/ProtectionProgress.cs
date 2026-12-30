@@ -63,7 +63,6 @@ sealed partial class StudioWindow
         var cancel=new Button{Content="取消任务",MinWidth=95};
         var buttons=Row(10,pause,cancel);buttons.HorizontalAlignment=H.Right;
         var group=Stack(18,heading,top,bar,buttons);
-        group.Width=Math.Min(root.ActualWidth-100,464);
         var queue=DispatcherQueue;
         var token=state.Stop.Token;
         string last=detail.Text;

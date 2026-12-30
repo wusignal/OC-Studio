@@ -104,7 +104,7 @@ sealed partial class StudioWindow
             var label=RelativeRect(name,pageHost);
             var gap=Math.Max(label.Left-face.Right,label.Top-face.Bottom);
             string checkpoint=$"{(back?"out":"in")}-{tick:D2}";
-            Program.Trace($"TRANSIT {checkpoint} t={time.TotalMilliseconds/travelMs:F3} gap={gap:F1} avatar={face.X:F1},{face.Y:F1} name={label.X:F1},{label.Y:F1} backSlot={backSlot.ActualWidth:F1}");
+            Program.Trace($"TRANSIT {checkpoint} t={time.TotalMilliseconds/travelMs:F3} gap={gap:F1} avatar={face.X:F1},{face.Y:F1} name={label.X:F1},{label.Y:F1} backWidth={navBack?.ActualWidth??0:F1}");
             _=CheckLayout(checkpoint,0);
         }
 #endif

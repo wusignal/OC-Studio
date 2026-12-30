@@ -14,9 +14,12 @@ internal sealed class LibraryCatalog
     public List<string> People {get;set;}=[];
     public Dictionary<string,JsonObject> Documents {get;set;}=new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string,Asset> Files {get;set;}=new(StringComparer.OrdinalIgnoreCase);
-    public LibraryCatalog Clone()=>new(){
+    // Payload descriptors are immutable. JsonObject is mutable, including its
+    // nested nodes, so a transaction needs its own document graph for rollback.
+    public LibraryCatalog Clone(bool isolateDocuments=false)=>new(){
         SigningPublicKey=SigningPublicKey?.ToArray(),People=[..People],
-        Documents=new(Documents,StringComparer.OrdinalIgnoreCase),
+        Documents=isolateDocuments?Documents.ToDictionary(p=>p.Key,p=>p.Value.DeepClone().AsObject(),StringComparer.OrdinalIgnoreCase):
+            new(Documents,StringComparer.OrdinalIgnoreCase),
         Files=new(Files,StringComparer.OrdinalIgnoreCase)
     };
 

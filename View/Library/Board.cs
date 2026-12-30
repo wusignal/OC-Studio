@@ -5,7 +5,7 @@ sealed partial class StudioWindow
     void ShowPage(bool preserveScroll=false,double? offset=null)
     {
         StopFlight();filterTimer.Stop();CancelPreviews();SyncNavigation();
-        layoutWidth=pageHost.ActualWidth;layoutHeight=root.ActualHeight;
+        fitHeader=fitTools=null;fitGallery=null;pageBack=null;
         double previous=offset??(preserveScroll?scroller?.VerticalOffset??0:0);
         var focused=preserveScroll&&search!=null&&search.FocusState!=FocusState.Unfocused;
         var edit=search==null?null:Descendant<TextBox>(search);
@@ -17,7 +17,7 @@ sealed partial class StudioWindow
             Put(page,header);Put(page,filterBar,0,1);Put(page,body,0,2);
             Put(filterBar,filters,1);
         }
-        page.Padding=new(Inset,person!=null&&!settingsOpen?14:24,Inset,0);page.RowSpacing=13;
+        Reflow();
         if(settingsOpen){StoragePage(previous);return;}
         filterBar.Visibility=Visibility.Visible;
         Replace(header,person!=null?PersonHeader(person):provider!=null?ProviderHeader(provider):MainHeader());
@@ -34,9 +34,11 @@ sealed partial class StudioWindow
         while(filterBar.Children.Count>1)filterBar.Children.RemoveAt(1);
         var placeholder=IsPeople?"搜索角色、标签或文件":IsProviders?"搜索提供商或模板":
             provider!=null?"搜索模板或文件夹":area is Area.Art or Area.Views?"搜索文件名、画师或分组":"搜索文件";
-        var input=Search(placeholder,Math.Clamp(Inner*(person==null?.36:.31),165,310));
+        if(filterBar.RowDefinitions.Count==0)
+            for(int i=0;i<2;i++)filterBar.RowDefinitions.Add(new(){Height=GridLength.Auto});
+        var input=Search(placeholder);
         input.IsEnabled=library!=null;
-        input.Margin=new(0,0,Small?6:12,0);Put(filterBar,input);
+        Put(filterBar,input);
     }
     static T? Descendant<T>(DependencyObject obj) where T:DependencyObject
     {
@@ -48,9 +50,9 @@ sealed partial class StudioWindow
         }
         return null;
     }
-    AutoSuggestBox Search(string hint,double width)
+    AutoSuggestBox Search(string hint)
     {
-        var box=new AutoSuggestBox{PlaceholderText=hint,Text=query,MinWidth=120,Width=width,
+        var box=new AutoSuggestBox{PlaceholderText=hint,Text=query,MinWidth=0,
             QueryIcon=new SymbolIcon(Symbol.Find),VerticalAlignment=V.Center};
         AutomationProperties.SetName(box,hint);
         box.TextChanged+=(_,_)=>{
@@ -70,17 +72,27 @@ sealed partial class StudioWindow
     UIElement MainHeader()
     {
         var bar=Columns(-1,0);
-        var heading=Columns(0,0,-1);heading.ColumnSpacing=10;
-        var title=Txt(PageTitle,Small?21:25,Text,true);
-        title.MaxWidth=Math.Max(88,Inner-(Small?365:526));
+        var heading=Columns(-1,0);heading.ColumnSpacing=10;heading.HorizontalAlignment=H.Left;
+        var title=Txt(PageTitle,25,Text,true);
+        Tip(title,PageTitle);
         Put(heading,title);Put(heading,Count("0"),1);
         Put(bar,heading);
         var refresh=Tool(Glyph.Refresh,"刷新资料库  F5",()=>_=Refresh());
         if(library==null){Put(bar,refresh,1);return bar;}
-        var tools=Row(Small?6:10,SimilarButton(),refresh);
+        var tools=Row(8,SimilarButton(),refresh);
         if(IsProviders)tools.Children.Add(Btn(Glyph.Add,"新建提供商",()=>_=EditProvider(null),true));
         else if(IsPeople)tools.Children.Add(Btn(Glyph.Add,"新建角色",()=>_=EditPerson(null),true));
+        FitHeading(title,tools);
         Put(bar,tools,1);return bar;
+    }
+    void FitHeading(TextBlock title,StackPanel tools)
+    {
+        fitHeader=size=>{
+            title.FontSize=size.Narrow?19:size.Small?21:25;
+            tools.Spacing=size.Small?4:9;
+            FitActions(tools,size.Small,size.Inner<470*size.Scale);
+        };
+        fitHeader(Metrics);
     }
     UIElement ProviderHeader(string owner)
     {
@@ -89,22 +101,20 @@ sealed partial class StudioWindow
         int here=activeFolder==null?n:library.Templates.Count(m=>Origins.Within(m.TemplatePath,path));
         var bar=Columns(-1,0);bar.ColumnSpacing=12;
         var name=activeFolder?.Split('/')[^1]??Rules.ProviderTitle(owner);
-        var title=Txt(name,Small?21:25,Text,true);
-        title.MaxWidth=Math.Max(80,Inner-(Small?360:555));Tip(title,name);
-        var heading=Columns(0,0);heading.ColumnSpacing=10;
-        Put(heading,title);Put(heading,Capsule($"{here} 份"),1);Put(bar,heading);
-        var tools=Row(Small?6:10);
-        if(n>0&&activeFolder==null)tools.Children.Add(Small?
-            Tool(Glyph.Download,"整组导出",()=>_=ExportProvider(owner)):
+        var title=Txt(name,25,Text,true);Tip(title,name);
+        var heading=Columns(-1,0);heading.ColumnSpacing=10;heading.HorizontalAlignment=H.Left;
+        Put(heading,title);Put(heading,Capsule($"{here} 份"),1);Put(bar,WithBack(heading));
+        var tools=Row(9);
+        if(n>0&&activeFolder==null)tools.Children.Add(
             Btn(Glyph.Download,"整组导出",()=>_=ExportProvider(owner)));
         if(owner.Length>0)
         {
-            tools.Children.Add(Small?Tool(Glyph.FolderAdd,"新建文件夹",()=>_=EditFolder()):
-                Btn(Glyph.FolderAdd,"新建文件夹",()=>_=EditFolder()));
+            tools.Children.Add(Btn(Glyph.FolderAdd,"新建文件夹",()=>_=EditFolder()));
             tools.Children.Add(Btn(Glyph.Upload,"导入模板",()=>_=ImportTemplates(path),true));
         }
         else tools.Children.Add(Btn(Glyph.Add,"新建提供商",()=>_=EditProvider(null),true));
         tools.Children.Add(More("提供商选项",ProviderMenu(owner,n,false)));
+        FitHeading(title,tools);
         Put(bar,tools,1);
         return activeFolder==null?bar:Stack(7,bar,FolderTrail(path));
     }
@@ -129,11 +139,11 @@ sealed partial class StudioWindow
     {
         profileExtras.Clear();
         var data=p.Profile;
-        var top=Columns(0,-1,0);top.ColumnSpacing=Small?12:16;
-        var portrait=Portrait(p,Small?54:66,true);
+        var top=Columns(0,-1,0);
+        var portrait=Portrait(p,66,true);
         Put(top,portrait);
         var identity=Stack(4);identity.VerticalAlignment=V.Center;
-        var name=Txt(data.Name+(data.Alias.Length==0?"":"   ·   "+data.Alias),Small?21:25,Text,true);
+        var name=Txt(data.Name+(data.Alias.Length==0?"":"   ·   "+data.Alias),25,Text,true);
         name.HorizontalAlignment=H.Left;
         identityHeader=new((FrameworkElement)portrait.Content,name);
         Tip(name,name.Text);identity.Children.Add(name);
@@ -146,7 +156,8 @@ sealed partial class StudioWindow
             profileExtras.Add(summaryHost);
         }
         Put(top,identity,1);
-        var tools=Row(Small?6:9);
+        var tools=Row(8);
+        ScrollViewer? detailScroll=null;
         var detailsHost=new Grid();
         if(summary.Length>0)
         {
@@ -156,6 +167,7 @@ sealed partial class StudioWindow
                 expand.Content=Row(8,new FontIcon{Glyph=profileOpen?Glyph.Up:Glyph.Down,FontSize=14},
                     new TextBlock{Text=profileOpen?"收起资料":"查看资料"});
                 Tip(expand,profileOpen?"收起资料":"查看资料");
+                CompactLabel(expand,Metrics.Small);
                 Reveal(summaryHost,!profileOpen,false,animate);
                 Reveal(detailsHost,profileOpen,false,animate);
             }
@@ -171,15 +183,16 @@ sealed partial class StudioWindow
             if(data.Tags.Length>0)details.Children.Add(Txt(string.Join("     ",Rules.Tags(data.Tags).Select(t=>"# "+t)),12,Accent,false,true));
             // Keep the tabs and the first row of artwork reachable even for very long
             // biographies and several lines of tags. Scroll all facts as one region.
-            var detailScroll=Scroll(details);
-            detailScroll.MaxHeight=Math.Clamp(root.ActualHeight*.22,86,184);
+            detailScroll=Scroll(details);
+            detailScroll.MaxHeight=Metrics.DetailsHeight;
             var detail=Box(detailScroll,8,Panel,14);detail.Margin=new(0,10,0,0);detail.VerticalAlignment=V.Top;
             Put(detailsHost,detail);Display();
         }
         tools.Children.Add(Btn(Glyph.Edit,"编辑资料",()=>_=EditPerson(p)));
         tools.Children.Add(More("角色选项",RoleMenu(p,false)));
         Put(top,tools,2);
-        var container=Stack(0,top);
+        var container=Stack(0,WithBack(top));
+        profileExtras.Add(pageBack!);
         if(summary.Length>0)container.Children.Add(detailsHost);
         if(p.Error!=null)container.Children.Add(Txt(p.Error,12,Alert,false,true));
         else if(p.HasUnresolvedImages)container.Children.Add(Txt("头像或双视图缺失，请重新选择稿件。",12,Alert,false,true));
@@ -204,12 +217,35 @@ sealed partial class StudioWindow
             var import=ImportButton(p,area==Area.Other?Area.Art:area);
             Put(tabs,import,1);if(tabs.IsLoaded)Appear(import,0,4,140);
         }
-        Put(tabs,sections);SetImportButton();
-        sections.SelectionChanged+=(_,_)=>{
-            if(person!=p||!sections.IsLoaded||sections.SelectedItem is not { } selected||
-                !targets.TryGetValue(selected,out var category)||category==area||busy)return;
+        var picker=new ComboBox{ItemsSource=sections.Items.Select(i=>i.Text).ToArray(),
+            SelectedIndex=sections.Items.IndexOf(sections.SelectedItem),MinWidth=0,HorizontalAlignment=H.Stretch,Margin=new(0,0,8,0)};
+        AutomationProperties.SetName(picker,"资料类别");
+        var navigation=new Grid();Put(navigation,sections);Put(navigation,picker);
+        Put(tabs,navigation);SetImportButton();
+        void Select(int index)
+        {
+            if(person!=p||!tabs.IsLoaded||index<0||index>=sections.Items.Count||busy)return;
+            var item=sections.Items[index];
+            if(!targets.TryGetValue(item,out var category)||category==area)return;
             RestoreTab(p,category);SetImportButton();
+            sections.SelectedItem=item;picker.SelectedIndex=index;
+        }
+        sections.SelectionChanged+=(_,_)=>{if(sections.SelectedItem is {} selected)Select(sections.Items.IndexOf(selected));};
+        picker.SelectionChanged+=(_,_)=>Select(picker.SelectedIndex);
+        fitHeader=size=>{
+            double d=size.Short||size.Narrow?44:size.Small?54:66;
+            var image=(PersonPicture)portrait.Content;
+            image.Width=image.Height=d;portrait.CornerRadius=new(d/2+4);
+            top.ColumnSpacing=size.Narrow?7:size.Small?12:16;
+            tools.Spacing=size.Small?4:9;FitActions(tools,size.Small);
+            name.FontSize=size.Narrow?18:size.Small?21:25;
+            if(detailScroll!=null)detailScroll.MaxHeight=size.DetailsHeight;
+            bool condensed=size.Inner<(188+sections.Items.Count*119)*size.Scale;
+            sections.Visibility=condensed?Visibility.Collapsed:Visibility.Visible;
+            picker.Visibility=condensed?Visibility.Visible:Visibility.Collapsed;
+            tabs.Margin=new(0,size.Short?4:10,0,condensed?6:0);
         };
+        fitHeader(Metrics);
         tabs.BorderBrush=Fill(Line);tabs.BorderThickness=new(0,0,0,1);
         container.Children.Add(tabs);
         return container;
@@ -226,6 +262,23 @@ sealed partial class StudioWindow
             (CurrentArea!=Area.Art||groupFilter==null||m.Info.Group==groupFilter)).ToList();
         return SortMedia(result);
     }
+    // Numbering fills gaps and users can sort by date, price or artist. The
+    // first newly imported item can therefore be anywhere in the current view.
+    void ScrollToImported(HashSet<string> before)
+    {
+        if(body.Children.FirstOrDefault() is not ListViewBase view)return;
+        foreach(var item in view.Items.OfType<FrameworkElement>())
+        {
+            if(!cardActions.TryGetValue(item,out var action)||action.File is not {} media||before.Contains(media.Relative))continue;
+            DispatcherQueue.TryEnqueue(()=>{
+                if(closed||body.Children.FirstOrDefault()!=view)return;
+                view.UpdateLayout();
+                view.ScrollIntoView(item);
+            });
+            break;
+        }
+    }
+#if STUDIO_PROBE
     void ScrollToLast()
     {
         if(body.Children.FirstOrDefault() is not ListViewBase view||view.Items.Count==0)return;
@@ -236,11 +289,12 @@ sealed partial class StudioWindow
             else view.ScrollIntoView(view.Items[view.Items.Count-1]);
         });
     }
+#endif
     void ShowResults(double offset=0,bool cancel=true,int direction=0)
     {
         if(settingsOpen)return;
         StopFlight();if(cancel)CancelPreviews();
-        scroller=null;roleCards.Clear();
+        scroller=null;fitGallery=null;fitTools=null;roleCards.Clear();
         if(library==null)
         {
             filters.Children.Clear();Replace(body,Empty(Glyph.Drive,offline?"未连接资料库":"正在读取本地资料",offline?"检查资料库位置后按 F5 刷新。":""));
@@ -301,11 +355,11 @@ sealed partial class StudioWindow
                 Empty(Glyph.Folder,"暂无文件");
             ChangeContent(body,(FrameworkElement)blank,direction,cancel);return;
         }
-        int cols=rows?1:IsPeople?Math.Max(2,(int)((Inner+18)/344)):
-            IsProviders?Math.Clamp((int)((Inner+18)/354),1,data.Count):CurrentArea==Area.Views?1:Math.Max(2,(int)((Inner+16)/263));
-        cols=Math.Min(cols,6);
-        var gap=rows?3:7;
-        var tile=Math.Floor((Inner+2*gap-9)/cols)-2*gap;
+        var kind=IsPeople?AdaptiveLayout.Kind.People:IsProviders?AdaptiveLayout.Kind.Providers:
+            CurrentArea==Area.Views?AdaptiveLayout.Kind.Sheets:provider!=null?AdaptiveLayout.Kind.Templates:AdaptiveLayout.Kind.Artwork;
+        int gap=rows?3:6;
+        double raster=root.XamlRoot?.RasterizationScale??1;
+        double tile=rows?Inner:AdaptiveLayout.Grid(Inner+2*gap,kind,raster,TextScale).Width-2*gap;
         ListViewBase view=rows?new ListView():new GridView();
         view.ItemContainerTransitions=new TransitionCollection();
         view.IsItemClickEnabled=!selecting;
@@ -329,7 +383,7 @@ sealed partial class StudioWindow
         foreach(var make in data)
         {
             var card=make(tile);
-            if(!rows)card.Width=tile;
+            if(!rows)card.VerticalAlignment=V.Stretch;
             var entry=cardActions.GetValue(card,x=>throw new InvalidOperationException("缺少列表项。"));
             entries[card]=entry;
             view.Items.Add(card);
@@ -345,8 +399,24 @@ sealed partial class StudioWindow
             if(selectionLabel!=null)selectionLabel.Text=$"已选 {selected.Count}";
             if(moveSelected!=null)moveSelected.IsEnabled=selected.Count>0;
         };
+        if(view is GridView)
+        {
+            // Resize the virtualizing panel, not the media collection. The same
+            // objects keep their selection, keyboard focus and decoded images.
+            void FitGrid()
+            {
+                if(body.Children.FirstOrDefault()!=view||view.ItemsPanelRoot is not ItemsWrapGrid grid||view.ActualWidth<=1)return;
+                var cells=AdaptiveLayout.Grid(view.ActualWidth,kind,root.XamlRoot?.RasterizationScale??1,TextScale);
+                if(grid.ItemWidth==cells.Width&&grid.ItemHeight==cells.Height&&grid.MaximumRowsOrColumns==cells.Columns)return;
+                grid.MaximumRowsOrColumns=cells.Columns;
+                grid.ItemWidth=cells.Width;grid.ItemHeight=cells.Height;
+            }
+            fitGallery=FitGrid;
+            view.SizeChanged+=(_,_)=>FitGrid();
+        }
         view.Loaded+=(_,_)=>{
             if(body.Children.FirstOrDefault()!=view)return;
+            fitGallery?.Invoke();
             scroller=Descendant<ScrollViewer>(view);
             if(offset>0)scroller?.ChangeView(null,offset,null,true);
         };

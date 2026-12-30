@@ -20,7 +20,11 @@ sealed partial class StudioWindow
             });
             return;
         }
-        if(!infoOpen){infoOpen=true;DrawInspector(true);}
+        if(!infoOpen)
+        {
+            if(layersOpen)ToggleLayers();
+            infoOpen=true;DrawInspector(true);
+        }
         if(focus&&inlineFields?.Initial is TextBox input)
         {
             input.Focus(FocusState.Keyboard);input.SelectAll();
@@ -39,6 +43,7 @@ sealed partial class StudioWindow
             photoOptions.Flyout=FileMenu(m,true);
         }
         if(infoButton!=null)infoButton.Background=infoOpen?Fill(Tint):Fill(MColors.Transparent);
+        if(layersOpen)return;
         if(!infoOpen||m.Area!=Area.Art||m.Owner==null)
         {
             Reveal(inspector,false,true,animate);
@@ -47,12 +52,12 @@ sealed partial class StudioWindow
         var panel=Rows(0,-1,0);panel.HorizontalAlignment=H.Left;
         panel.Padding=new(18,8,13,10);panel.RowSpacing=8;
         panel.Background=Fill(Panel);panel.BorderThickness=new(1,0,0,0);panel.BorderBrush=Fill(Line);
-        panel.Width=Math.Clamp(root.ActualWidth*.30,318,368);
-        var heading=Columns(-1,0);
+        panel.Width=AdaptiveLayout.PanelWidth(root.ActualWidth,false);
+        var heading=Columns(0,-1,0);heading.ColumnSpacing=8;
         var filename=Txt(m.Label,16,Text,true);
-        filename.MaxWidth=panel.Width-105;filename.IsTextSelectionEnabled=true;Tip(filename,m.Label);
-        Put(heading,Row(9,Icon(Glyph.Photo,16),filename));
-        Put(heading,Tool(Glyph.Close,"关闭信息栏",()=>ToggleInspector()),1);
+        filename.IsTextSelectionEnabled=true;Tip(filename,m.Label);
+        Put(heading,Icon(Glyph.Photo,16));Put(heading,filename,1);
+        Put(heading,Tool(Glyph.Close,"关闭信息栏",()=>ToggleInspector()),2);
         Put(panel,heading);
         var error=Txt("",13,Alert,false,true);
         error.Visibility=Visibility.Collapsed;inlineError=error;

@@ -51,7 +51,7 @@ sealed partial class StudioWindow
                 }
                 await Task.Delay(710);
                 Check(IsPeople&&pageHost.Children.Count==1&&stopFlight==null,"rapid navigation releases animation overlay");
-                Check(backSlot.ActualWidth<1&&Math.Abs(fixedX-Center(button).X)<1,"fixed menu after animation reversals");
+                Check(navBack==null&&Math.Abs(fixedX-Center(button).X)<1,"fixed menu after animation reversals");
                 Check(roleCards.Values.All(t=>t.Label.Opacity==1&&t.Portrait.Opacity==1),"avatar and label visible after all transitions");
                 Program.Trace("PASS all transition interactions");
             }
@@ -62,7 +62,7 @@ sealed partial class StudioWindow
         EnterPerson(subject);
         await Task.Delay(1820);
         if(closed)return;
-        Program.Trace($"motion stable button={backSlot.ActualWidth}");
+        Program.Trace($"motion stable button={navBack?.ActualWidth??0}");
         if(view=="motion-return")
         {
             Back();
@@ -73,7 +73,7 @@ sealed partial class StudioWindow
                 Check(IsPeople&&pageHost.Children.Count==1&&stopFlight==null,"motion capture leaves only the current page");
                 Check(filterBar.Opacity==1&&body.Children[0].Opacity==1&&header.Children[0].Opacity==1,
                     "header, filters and cards fully visible after return");
-                Check(roleCards.Values.All(t=>t.Portrait.Opacity==1&&t.Label.Opacity==1)&&backSlot.ActualWidth<1,
+                Check(roleCards.Values.All(t=>t.Portrait.Opacity==1&&t.Label.Opacity==1)&&navBack==null,
                     "portrait, label and back slot restored");
                 await CheckLayout("rest",0);
                 Program.Trace("PASS all motion layout interactions");
@@ -89,7 +89,7 @@ sealed partial class StudioWindow
             await Task.Delay(460);
             var toggle=FindControls<Button>(caption).First(b=>b.Name=="PART_PaneToggleButton");
             var origin=Center(toggle);
-            Check(backSlot.ActualWidth<1&&navBack is {IsEnabled:false,IsTabStop:false},"no active hidden back hit target");
+            Check(navBack==null,"no active hidden back hit target");
             var home=library!.People.First();
             Check(IsPeople&&!listMode&&home.Avatar!=null,"avatar visible and grid default");
             Check(body.Children[0] is GridView,"native grid");
@@ -102,10 +102,9 @@ sealed partial class StudioWindow
             Invoke(button);
             await Task.Delay(390);
             var left=Center(toggle);var right=Center(navBack!);
-            Program.Trace($"title positions {origin.X}/{left.X}/{right.X} hit={TitleHit(toggle)}/{TitleHit(navBack!)} slot={backSlot.ActualWidth}");
-            Check(Math.Abs(left.X-origin.X)<1&&right.X-left.X is >35 and <52&&Math.Abs(left.Y-right.Y)<1&&Math.Abs(backSlot.ActualWidth-44)<1,
-                "fixed menu then full back button");
-            Check(TitleHit(navBack!)&&TitleHit(toggle),"menu and back inside interactive title regions");
+            Check(Math.Abs(left.X-origin.X)<1&&right.X>left.X&&right.Y>left.Y+15&&
+                right.X<Center(identityHeader!.Portrait).X,"menu stays fixed and back precedes role heading");
+            Check(HitsElement(root,navBack!)&&TitleHit(toggle),"back and menu are hit-testable");
             Check(person==home&&area==Area.Art&&!dialogOpen,"enter role from grid portrait");
             Check(Descendant<SelectorBar>(header)!.Items.Any(i=>i.Text.StartsWith("版权文件"))==(home.RightsCount>0),"only show owned rights");
             var portrait=Descendant<PersonPicture>(header)!;
@@ -127,9 +126,9 @@ sealed partial class StudioWindow
             await Task.Delay(330);
             Check(viewer!=null&&previewFiles.Count==1,"open image viewer");
             Invoke(navBack!);await Task.Delay(220);
-            Check(viewer==null&&person==home,"title back dismisses viewer");
+            Check(viewer==null&&person==home,"preview back dismisses viewer");
             Invoke(navBack!);await Task.Delay(300);
-            Check(Math.Abs(Center(toggle).X-origin.X)<1&&backSlot.ActualWidth<1,"menu anchor survives back exit");
+            Check(Math.Abs(Center(toggle).X-origin.X)<1&&navBack==null,"menu anchor survives back exit");
             Check(IsPeople&&viewer==null,"back from viewer and profile");
             SwitchLayout(true);await Task.Delay(240);
             var people=(ListView)body.Children[0];
@@ -201,7 +200,7 @@ sealed partial class StudioWindow
             await Task.Delay(380);
             EnterPerson(library.People.Last());await Task.Delay(55);Back();await Task.Delay(60);
             EnterPerson(library.People.First());await Task.Delay(55);Back();await Task.Delay(500);
-            Check(IsPeople&&backSlot.ActualWidth<1&&!navBack!.IsEnabled&&Math.Abs(Center(toggle).X-origin.X)<1,"reverse navigation during animation");
+            Check(IsPeople&&navBack==null&&Math.Abs(Center(toggle).X-origin.X)<1,"reverse navigation during animation");
             Check(pageHost.Children.Count==1&&roleCards.Values.All(v=>v.Portrait.IsLoaded&&v.Label.IsLoaded),"one active page with live role landmarks");
             Program.Trace("PASS all interactions");
         }

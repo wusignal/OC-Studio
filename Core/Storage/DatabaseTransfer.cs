@@ -170,34 +170,20 @@ internal sealed partial class LibraryDatabase
     public string Export(DbSnapshot snapshot,string parent,string? person=null,Action<int,int>? progress=null)
     {
         if(snapshot.Storage!=this)throw new IOException("请刷新后再试。");
-        var index=Archive.MapArtworkNames(snapshot.Index);
-        if(person!=null&&!index.People.Contains(person))throw new IOException("找不到角色记录。");
-        SafeIO.CheckAncestors(parent);
-        var pid=Location.Read(parent);
-        string target=SafeIO.Unique(parent,person==null?"OC Studio 资料":SafeIO.ExportName(person.Trim('\''))+" 资料",true);
-        string stage=Path.Join(parent,$".oc-export-{Guid.NewGuid():N}");
-        if(Path.Exists(stage))throw new IOException("临时文件夹已存在。");
-        Directory.CreateDirectory(stage);
-        var sid=Location.Read(stage);
-        var written=new List<string>();
-        var folders=new List<string>();
+        if(person!=null&&!snapshot.Index.People.Contains(person))throw new IOException("找不到角色记录。");
+        var index=Archive.MapArtworkNames(snapshot.Index,person);
         bool Include(string key)=>person==null||key.StartsWith(Rules.Characters+"/"+person+"/",StringComparison.OrdinalIgnoreCase)||
             key.StartsWith(Rules.Rights+"/"+person+"/",StringComparison.OrdinalIgnoreCase);
-        string Place(string key,bool folder=false)
-        {
-            LibraryCatalog.PathCheck(key);sid.Check(stage);
-            string current=stage;
-            var parts=key.Split('/');
-            foreach(var part in parts.Take(parts.Length-(folder?0:1)))
+        string title=person==null?"OC Studio 资料":SafeIO.ExportName(person.Trim('\''))+" 资料";
+        return ExportWorkspace.Export(parent,title,job=>{
+            string Place(string key,bool folder=false)
             {
-                var next=Path.Join(current,part);
-                if(!Directory.Exists(next))folders.Add(next);
-                current=SafeIO.Child(current,part,true);
+                LibraryCatalog.PathCheck(key);
+                string current=job.Root;
+                var parts=key.Split('/');
+                foreach(var part in parts.Take(parts.Length-(folder?0:1)))current=job.Child(current,part);
+                return folder?current:Path.Join(current,parts[^1]);
             }
-            return folder?current:Path.Join(current,parts[^1]);
-        }
-        try
-        {
             snapshot.Check();
             foreach(var name in index.People.Where(n=>person==null||person==n))
                 Place(Rules.Characters+"/"+name+"/"+Rules.Collection,true);
@@ -214,33 +200,19 @@ internal sealed partial class LibraryDatabase
                     var data=Document.Encode(doc);
                     try{f.Write(data);}
                     finally{System.Security.Cryptography.CryptographicOperations.ZeroMemory(data);}
-                },()=>sid.Check(stage));
-                written.Add(file);
+                },job.Check);
+                job.Record(file);
             }
             int n=0,total=index.Files.Keys.Count(Include);
             foreach(var (key,item) in index.Files.Where(e=>Include(e.Key)))
             {
                 var path=Place(key);
                 using var source=Read(item);
-                SafeIO.Write(path,false,f=>SafeIO.Copy(source,f,item.Zone,item.Sha256),()=>sid.Check(stage));
-                written.Add(path);
+                SafeIO.Write(path,false,f=>SafeIO.Copy(source,f,item.Zone,item.Sha256),job.Check);
+                job.Record(path);
                 progress?.Invoke(++n,total);
             }
-            snapshot.Check();pid.Check(parent);sid.Check(stage);
-            Directory.Move(stage,target);
-            return target;
-        }
-        catch
-        {
-            try
-            {
-                pid.Check(parent);sid.Check(stage);
-                foreach(var path in written){SafeIO.CheckAncestors(Path.GetDirectoryName(path)!);File.Delete(path);}
-                foreach(var dir in folders.AsEnumerable().Reverse()){SafeIO.CheckAncestors(dir);Directory.Delete(dir);}
-                Directory.Delete(stage);
-            }
-            catch(IOException){}
-            throw;
-        }
+            snapshot.Check();
+        });
     }
 }

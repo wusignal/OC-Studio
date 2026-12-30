@@ -63,6 +63,7 @@ sealed partial class StudioWindow
             var previous=CurrentTab();
             var paths=await PickFiles(rights?Rules.RightsFiles:Rules.Imports,500);
             if(paths.Length==0)return;
+            var before=p.Files.Where(m=>m.InArea(target)).Select(m=>m.Relative).ToHashSet(StringComparer.OrdinalIgnoreCase);
             Task<bool> Save(PictureInfo metadata)
             {
                 var update=Progress(paths.Length);
@@ -70,7 +71,8 @@ sealed partial class StudioWindow
                     if(origin!=target)roleTabs[origin]=previous;
                     roleTabs.Remove(target);
                     query="";groupFilter=null;area=target;
-                    ShowPage();Appear(body.Children.FirstOrDefault() as FrameworkElement);if(!descending&&sortMode==OrderBy.Number)ScrollToLast();
+                    ShowPage();Appear(body.Children.FirstOrDefault() as FrameworkElement);
+                    ScrollToImported(before);
                 },checkPictures:!rights);
             }
             if(rights)

@@ -270,7 +270,7 @@ internal sealed class DbSnapshot(LibraryDatabase storage,long rev,LibraryCatalog
 
 internal sealed class DbWrite(DbSnapshot owner,SqliteConnection db,SqliteTransaction tx)
 {
-    public LibraryCatalog Index {get;}=owner.Index.Clone();
+    public LibraryCatalog Index {get;}=owner.Index.Clone(isolateDocuments:true);
     readonly List<Action> accepted=[];
     public void Add(string key,Stream stream,long? modified=null,int? zone=null)
     {
@@ -283,9 +283,13 @@ internal sealed class DbWrite(DbSnapshot owner,SqliteConnection db,SqliteTransac
     {
         var path=owner.Key(doc.FilePath);
         doc.CheckDatabase(owner);
-        var bytes=Document.Encode(data);
-        Index.Documents[path]=data;
-        accepted.Add(()=>doc.Accept(data,bytes));
+        // The caller, live editor and committed catalog must never share a
+        // mutable JsonNode. Allocate both copies before the commit boundary.
+        var record=data.DeepClone().AsObject();
+        var editor=record.DeepClone().AsObject();
+        var stamp=Document.Fingerprint(record);
+        Index.Documents[path]=record;
+        accepted.Add(()=>doc.Accept(editor,stamp));
     }
     public void Apply(){foreach(var action in accepted)action();}
 }

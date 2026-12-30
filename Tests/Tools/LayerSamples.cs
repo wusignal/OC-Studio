@@ -17,7 +17,7 @@ internal static class LayerSamples
         using(var zip=new ZLibStream(bytes,CompressionLevel.Fastest,true))zip.Write(values);
         return [..Word(kind),..bytes.ToArray()];
     }
-    public static byte[] Document(int compression)
+    public static byte[] Document(int compression,bool clipping=false)
     {
         List<byte> records=[],rasters=[];
         void Add(string title,byte[] red,byte[] green,byte[] blue,byte[] alpha,int group=0)
@@ -35,13 +35,14 @@ internal static class LayerSamples
             byte[] unicode=[..Int(title.Length),..Encoding.BigEndianUnicode.GetBytes(title)];
             byte[] section=divider?[.."8BIMlsct"u8,..Int(4),..Int(group)]:[];
             byte[] extra=[..Int(0),..Int(0),..Int(0),.."8BIMluni"u8,..Data(unicode),..section];
-            records.AddRange([.."8BIMnorm"u8,255,0,0,0,..Data(extra)]);
+            records.AddRange([.."8BIMnorm"u8,255,(byte)(title=="剪辑层"?1:0),0,0,..Data(extra)]);
         }
         Add("背景",[20,20,20,20],[90,90,90,90],[148,148,148,148],[255,255,255,255]);
         Add("边界",[],[],[],[],3);
         Add("前景",[220,220,220,220],[214,214,214,214],[81,81,81,81],[255,0,128,255]);
+        if(clipping)Add("剪辑层",[45,45,45,45],[190,190,190,190],[88,88,88,88],[128,0,128,255]);
         Add("色样",[],[],[],[],1);
-        byte[] table=[..Word(4),..records,..rasters];
+        byte[] table=[..Word(clipping?5:4),..records,..rasters];
         if((table.Length&1)!=0)table=[..table,0];
         return [.."8BPS"u8,..Word(1),..new byte[6],..Word(3),..Int(2),..Int(2),..Word(8),..Word(3),
             ..Int(0),..Int(0),..Data([..Data(table),..Int(0)]),..Word(0),

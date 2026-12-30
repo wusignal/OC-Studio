@@ -57,7 +57,7 @@ sealed partial class StudioWindow
         else if(fullPhoto!=null)fullPhoto.Source=null;
         if(viewer!=null)root.Children.Remove(viewer);
         previousPhoto=nextPhoto=null;loadLabel=null;
-        viewer=null;stage=null;fullPhoto=null;zoomLabel=null;updatePreviewCaption=null;
+        viewer=null;stage=null;fullPhoto=null;zoomLabel=null;updatePreviewCaption=null;previewBack=null;
         drag=null;inspector=null;inlineFields=null;inlineError=null;infoButton=null;photoOptions=null;
     }
     void CloseViewer()
@@ -139,16 +139,18 @@ sealed partial class StudioWindow
         var top=Columns(0,-1,0);
         top.ColumnSpacing=12;top.Padding=Pad(18,0);top.Background=Fill(Rail);top.BorderThickness=new(0,0,0,1);top.BorderBrush=Fill(Line);
         SyncNavigation();
+        Put(top,previewBack=Tool(Glyph.Back,"返回  Esc",Back,false,40));
         var title=Txt(m.Label,16,Text,true);
         var details=Txt("",12,Sub);
         var text=Stack(4,title,details);text.VerticalAlignment=V.Center;
         Put(top,text,1);
         var tools=Row(8);
-        if(m.Area==Area.Templates)
+        if(m.Area==Area.Templates||previewFiles.Any(HasLayers))
         {
             layerButton=Pill(Glyph.Layers,"图层",ToggleLayers);
             tools.Children.Add(layerButton);
-            tools.Children.Add(Btn(Glyph.Download,"导出 PSD",()=>_=ExportOne(previewFiles[slide],false),true));
+            if(m.Area==Area.Templates)
+                tools.Children.Add(Btn(Glyph.Download,"导出 PSD",()=>_=ExportOne(previewFiles[slide],false),true));
         }
         if(m.Area==Area.Art)
         {
@@ -163,6 +165,21 @@ sealed partial class StudioWindow
         var canvas=new Grid();
         inspector=new Grid();
         Put(center,canvas);Put(center,inspector,1);Put(viewer,center,0,1);
+        var drawer=inspector;
+        // The drawer overlays the image on small windows. Reparenting it
+        // would lose in-progress edits, focus and PSD layer visibility.
+        center.SizeChanged+=(_,e)=>{
+            if(drawer!=inspector)return;
+            var w=e.NewSize.Width;
+            bool overlay=w<710;
+            Grid.SetColumn(drawer,overlay?0:1);
+            drawer.HorizontalAlignment=H.Right;
+            drawer.Background=overlay?Fill(Canvas):null;
+            if(drawer.Children.FirstOrDefault() is FrameworkElement panel)
+                panel.Width=AdaptiveLayout.PanelWidth(w,layersOpen);
+            FitActions(tools,w<605*TextScale,w<460*TextScale);
+            top.Padding=Pad(w<570?9:18,0);
+        };
         stage=new Grid{Background=Fill(MColors.Transparent)};
         var load=loadLabel=Txt("正在载入图片…",13,Sub);
         load.HorizontalAlignment=H.Center;
@@ -221,11 +238,18 @@ sealed partial class StudioWindow
             Tool(Glyph.Fit,"适应窗口  0",()=>Zoom(0))),2);
         var ext=Txt(m.Ext.TrimStart('.').ToUpperInvariant()+"  ·  "+Rules.Size(m.Size),12,Hint);
         ext.HorizontalAlignment=H.Right;Put(bottom,ext,1);
+        bottom.SizeChanged+=(_,e)=>{
+            bool narrow=e.NewSize.Width<495*TextScale;
+            bottom.ColumnSpacing=narrow?6:22;bottom.Padding=Pad(narrow?8:22,0);
+            ext.Visibility=e.NewSize.Width<395*TextScale?Visibility.Collapsed:Visibility.Visible;
+        };
         Put(viewer,bottom,0,2);Put(root,viewer,0,1);
         updatePreviewCaption=()=>{
             var current=previewFiles[slide];
             title.Text=current.Label;
-            details.Text=(current.Owner==null?"":current.Owner.Profile.Name+"   ·   ")+Caption(current);
+            var caption=Caption(current,fileDetails:false);
+            details.Text=string.Join("   ·   ",new[]{current.Owner?.Profile.Name,caption}.Where(s=>!string.IsNullOrWhiteSpace(s)));
+            details.Visibility=details.Text.Length==0?Visibility.Collapsed:Visibility.Visible;
             Tip(text,title.Text+"\n"+details.Text);
             counter.Text=outsideResults?"已移出当前筛选":$"{slide+1} / {previewFiles.Count}";
             ext.Text=current.Ext.TrimStart('.').ToUpperInvariant()+"  ·  "+Rules.Size(current.Size);
@@ -234,7 +258,7 @@ sealed partial class StudioWindow
         };
         lastStep=0;DisplaySlide();
         if(opening)Appear(viewer,0,14,205,.05f);
-        (tools.Children[0] as Control)?.Focus(FocusState.Programmatic);
+        tools.Children.OfType<Control>().FirstOrDefault(c=>c.Visibility==Visibility.Visible)?.Focus(FocusState.Programmatic);
     }
 
     Image PhotoSurface()=>new(){HorizontalAlignment=H.Center,VerticalAlignment=V.Center,
@@ -256,14 +280,20 @@ sealed partial class StudioWindow
         }
         drag=null;zoom=1;panX=panY=0;
         if(zoomLabel!=null)zoomLabel.Text="100%";
+        if(!HasLayers(m))layersOpen=false;
+        if(layerButton!=null)
+        {
+            layerButton.Visibility=HasLayers(m)?Visibility.Visible:Visibility.Collapsed;
+            layerButton.Background=Fill(layersOpen?Tint:MColors.Transparent);
+        }
         updatePreviewCaption?.Invoke();DrawInspector();
-        if(m.Area==Area.Templates&&layersOpen)_=OpenLayerPanel(m,false);
+        if(layersOpen)_=OpenLayerPanel(m,false);
         if(alert!=null)Notice(null);
         loadLabel.Text="正在载入图片…";
         if(thumbs.TryGet(m,0,out var quick))
         {
             fullPhoto.Source=quick;
-            if(m.Area==Area.Templates)mergedPreview=quick;
+            if(HasLayers(m))mergedPreview=quick;
             loadLabel.Visibility=Visibility.Collapsed;
             MovePhoto();
             if(direction!=0)Appear(fullPhoto,18*direction,0,rapid?95:175,.18f);
@@ -284,7 +314,7 @@ sealed partial class StudioWindow
             if(rapid)await Task.Delay(75,ct);
             var decoded=await ReadImage(m,true,ct);
             if(ct.IsCancellationRequested||closed||fullPhoto==null)return;
-            if(m.Area==Area.Templates)
+            if(HasLayers(m))
             {
                 mergedPreview=decoded;
                 if(customPreview!=null)return;

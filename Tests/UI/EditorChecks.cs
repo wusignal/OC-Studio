@@ -25,6 +25,21 @@ sealed class EditorFixture : IDisposable
         var p=new Core.Archive(Folder).People.Single();
         p.Edit(new Dictionary<Media,PictureInfo>{{p.Files[2],new("效果图","作者","8","2024-04-27","春季")}});
         if(database)LibraryDatabase.Migrate(Folder,Folder);
+        if(Program.View=="image-hit")
+        {
+            using var store=new LibraryDatabase(LibraryDatabase.PathAt(Folder),LibraryProtection.Unlock(LibraryDatabase.Inspect(Folder).Header));
+            Core.Archive Read()=>new(Folder,store);
+            Read().SaveProvider(null,"画室");
+            var source=Path.Join(Folder,"layers.psd");
+            File.WriteAllBytes(source,LayerSamples.Document(1,true));
+            try
+            {
+                Read().ImportTemplates([source,source,source],"画室");
+                var catalog=Read();
+                catalog.Import(catalog.People.Single(),Area.Art,[source],new("分层图","画师","90","2026-12-01","示例"));
+            }
+            finally{File.Delete(source);}
+        }
         Current=Folder;
     }
     public void Dispose()
