@@ -5,7 +5,7 @@
     <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
     <RootNamespace>OCStudio</RootNamespace>
     <AssemblyName>OC Studio</AssemblyName>
-    <Version>3.1.5</Version>
+    <Version>3.1.6</Version>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <PlatformTarget>x64</PlatformTarget>
     <DefaultItemExcludes>$(DefaultItemExcludes);Tests\**;Tools\**;发布\**;build.cmd;README.md</DefaultItemExcludes>

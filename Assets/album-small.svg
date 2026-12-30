@@ -1,10 +1,8 @@
 <svg viewBox="0 0 256 256" width="256" height="256" xmlns="http://www.w3.org/2000/svg">
-  <title>OC Studio · 画册（小尺寸）</title>
+  <title>OC Studio · 书页（小尺寸）</title>
   <rect x="5" y="5" width="246" height="246" rx="59" fill="#102643" stroke="#3571AA" stroke-width="6"/>
   <g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="17">
-    <path d="M39 148V68Q39 40 67 40H166" stroke="#62D5FF"/>
-    <path d="M76 184L121 139L185 202" stroke="#62D5FF"/>
-    <circle cx="166" cy="122" r="15" fill="#62D5FF"/>
-    <rect x="76" y="77" width="143" height="134" rx="24" stroke="#F8FCFF"/>
+    <path d="M128 195Q91 166 49 172Q36 174 36 161V74Q36 62 48 61Q92 56 128 83Q164 56 208 61Q220 62 220 74V161Q220 174 207 172Q165 166 128 195ZM128 83V194" stroke="#F8FCFF"/>
+    <path d="M156 75Q172 68 188 68V133L172 123L156 133Z" fill="#62D5FF"/>
   </g>
 </svg>
