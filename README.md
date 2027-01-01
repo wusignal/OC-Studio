@@ -2,6 +2,14 @@
 
 OC Studio 是一个 Windows x64 本地角色资料库。它用 WinUI 3 展示角色档案、稿件、设定例图、版权资料和购买的 PSD 模板。界面跟随系统主题、强调色与动画偏好。正式程序无需登录或联网，不绑定设备、地区或盘符。
 
+## 许可
+
+OC Studio 自有代码、文档与图标采用 [MIT + NO CLAUDE（MITNC-1.0）](./LICENSE) 许可。第 2 条对 Anthropic 及其他列明的主体设有限制。复制、修改或分发时，请保留版权声明、许可声明和第 2 条。完整条件见 [LICENSE](./LICENSE)。
+
+第三方组件沿用[各自的许可](./Assets/Licenses/)。随程序提供的 FFmpeg 是独立运行的 [Gyan 9.1 Full Build](https://www.gyan.dev/ffmpeg/builds/)，采用 [GPL v3](./Assets/Licenses/FFmpeg-LICENSE.txt)。参见[对应源码](https://github.com/FFmpeg/FFmpeg/tree/74e4393595)及[构建参数与依赖版本](./Assets/Licenses/FFmpeg-README.txt)。
+
+本项目的许可不适用于用户保存在资料库中的稿件、设定和模板。
+
 ## 工程导航
 
 [应用入口](./App.cs) · [主窗口](./View/Shell/StudioWindow.cs) · [应用项目](./OCStudio.csproj) · [后端测试项目](./Tests/ArchiveChecks.csproj) · [构建脚本](./build.cmd)
