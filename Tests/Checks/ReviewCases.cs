@@ -24,7 +24,7 @@ internal static class ReviewCases
         var template=db.Templates.Single();
         foreach(var file in new[]{item,template})File.SetLastWriteTimeUtc(file.FilePath,DateTime.UtcNow.AddHours(-2));
         deny(()=>p.Edit(new Dictionary<Media,PictureInfo>{{item,new("误改")}}),"stale artwork cannot receive new metadata");
-        deny(()=>p.SetAvatar(item),"stale portrait refused");
+        deny(()=>p.SetAvatar(item,new()),"stale portrait refused");
         deny(()=>p.SetView(item,true),"stale sheet refused");
         deny(()=>db.Assign([template],""),"stale provider reassignment refused");
         deny(()=>db.ExportBundle([template],tmp,"changed"),"stale template export refused");

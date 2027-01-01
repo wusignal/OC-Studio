@@ -12,13 +12,19 @@ internal static class Rules
     public static readonly string[] Imports = [..Pictures,".avif",".heic",".qoi",".dds",".exr",".pbm",".pgm",".ppm",".pam",".jxl",".jp2",".hdr"];
     public static readonly string[] Documents = [".pdf",".doc",".docx",".txt",".rtf",".odt",".xls",".xlsx",".md",".pptx"];
     public static readonly string[] RightsFiles = [..Documents,..Pictures.Where(x=>x!=".psd")];
-    public static string Title(this Area area) => area switch { Area.Art=>"稿件", Area.Views=>"双视图", Area.Rights=>"版权文件", Area.Templates=>"购买的模板", _=>"其他文件" };
+    public static string Title(this Area area) => area switch { Area.Art=>"稿件", Area.Views=>"设定例图", Area.Rights=>"版权文件", Area.Templates=>"购买的模板", _=>"其他文件" };
     public static string Text(JsonObject json, string key, string fallback="")
     {
         var value=json[key];
         if(value==null) return fallback;
         if(value is not JsonValue) throw new FormatException($"请检查「{key}」的格式。");
         return value.ToString();
+    }
+    public static bool Starred(JsonObject data)=>data["已收藏"] is JsonValue flag&&flag.TryGetValue<bool>(out var on)&&on;
+    public static void SaveStar(JsonObject data,bool on)
+    {
+        if(on)data["已收藏"]=true;
+        else if(Starred(data))data.Remove("已收藏");
     }
     public static string Date(string date,string label)
     {
@@ -39,7 +45,7 @@ internal static class Rules
     public static string ProviderTitle(string value)=>value.Length==0?"待分配":value;
 }
 
-internal record Profile(string Name, string Alias="", string Birthday="", string Species="", string Gender="", string Bio="", string Tags="", string? Avatar=null, string[]? Views=null)
+internal record Profile(string Name, string Alias="", string Birthday="", string Species="", string Gender="", string Bio="", string Tags="", string? Avatar=null, string[]? Views=null, PortraitCrop? Crop=null, bool Starred=false)
 {
     public static Profile From(JsonObject doc, string name)
     {
@@ -49,13 +55,14 @@ internal record Profile(string Name, string Alias="", string Birthday="", string
         {
             if(string.IsNullOrWhiteSpace(s))return null;
             if(s!=Path.GetFileName(s)||s.IndexOfAny(Path.GetInvalidFileNameChars())>=0||!Rules.Pictures.Contains(Path.GetExtension(s).ToLowerInvariant()))
-                throw new FormatException("头像与双视图应填写带扩展名的文件名。");
+                throw new FormatException("头像与设定例图应填写带扩展名的文件名。");
             return s;
         }
         var avatar=FileName(doc["头像"]?.GetValue<string>());
-        var views=(doc["双视图"] is JsonArray arr?arr.Select(v=>FileName(v?.GetValue<string>())):
-            new[]{FileName(doc["双视图"]?.GetValue<string>())}).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        return new(string.IsNullOrWhiteSpace(T("姓名"))?name:T("姓名"),T("昵称"),T("出生日期"),T("种族"),T("性别"),T("简介"),tags,avatar,views);
+        var examples=doc.ContainsKey("设定例图")?doc["设定例图"]:doc["双视图"];
+        var views=(examples is JsonArray arr?arr.Select(v=>FileName(v?.GetValue<string>())):
+            new[]{FileName(examples?.GetValue<string>())}).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        return new(string.IsNullOrWhiteSpace(T("姓名"))?name:T("姓名"),T("昵称"),T("出生日期"),T("种族"),T("性别"),T("简介"),tags,avatar,views,avatar==null?null:PortraitCrop.From(doc["头像裁切"]),Rules.Starred(doc));
     }
     public bool Matches(string q) => Name.Has(q)||Alias.Has(q)||Bio.Has(q)||Species.Has(q)||Birthday.Has(q)||Gender.Has(q)||Tags.Has(q);
     public JsonObject Merge(JsonObject prior)
@@ -68,17 +75,21 @@ internal record Profile(string Name, string Alias="", string Birthday="", string
         o["种族"]=Species;o["性别"]=Gender;o["简介"]=Bio;
         o["标签"]=new JsonArray(tags.Select(s=>(JsonNode?)JsonValue.Create(s)).ToArray());
         o["头像"]=Avatar;
-        o["双视图"]=Views is { Length:>1 }?new JsonArray(Views.Select(f=>(JsonNode?)JsonValue.Create(f)).ToArray()):JsonValue.Create(Views?.FirstOrDefault());
+        if(Crop!=null&&Avatar==null)throw new ArgumentException("请选择头像稿件。");
+        if(Crop!=null)o["头像裁切"]=Crop.ToJson();else o.Remove("头像裁切");
+        Rules.SaveStar(o,Starred);
+        o.Remove("双视图");
+        o["设定例图"]=Views is { Length:>1 }?new JsonArray(Views.Select(f=>(JsonNode?)JsonValue.Create(f)).ToArray()):JsonValue.Create(Views?.FirstOrDefault());
         return o;
     }
 }
 
-internal record PictureInfo(string Name="",string Artist="",string Price="",string Date="",string Group="")
+internal record PictureInfo(string Name="",string Artist="",string Price="",string Date="",string Group="",bool Starred=false)
 {
     public static PictureInfo From(JsonObject o)
     {
         string T(string key)=>Rules.Text(o,key);
-        return new(T("名称").Trim(),T("画师"),T("价格"),T("约稿日期"),T("所属分组").Trim());
+        return new(T("名称").Trim(),T("画师"),T("价格"),T("约稿日期"),T("所属分组").Trim(),Rules.Starred(o));
     }
     public void Validate()
     {
@@ -90,6 +101,7 @@ internal record PictureInfo(string Name="",string Artist="",string Price="",stri
     {
         Validate();
         var o=previous?.DeepClone().AsObject()??new();
+        Rules.SaveStar(o,Starred);
         o["文件"]=file;o["名称"]=string.IsNullOrWhiteSpace(Name)?null:Name.Trim();o["画师"]=Artist;o["价格"]=Price;o["约稿日期"]=Date;o["所属分组"]=Group.Trim();
         return o;
     }
@@ -211,6 +223,12 @@ internal sealed class Person
 
     public void Save(Profile profile)
     {
+        if(profile.Avatar!=Profile.Avatar||profile.Crop!=Profile.Crop)
+            throw new ArgumentException("请通过裁切更换头像。");
+        SaveProfile(profile);
+    }
+    void SaveProfile(Profile profile)
+    {
         using var hold=new LibraryLock(Id);
         CheckFolder();
         var data=profile.Merge(Info.Data);
@@ -222,10 +240,13 @@ internal sealed class Person
         Info.Save(data);
         Profile=validated;
     }
-    public void SetAvatar(Media? item)
+    public void SetAvatar(Media item,PortraitCrop crop)
     {
-        using var current=item==null?null:RequirePicture(item);
-        Save(Profile with{Avatar=item?.NameOnDisk});
+        ArgumentNullException.ThrowIfNull(item);
+        ArgumentNullException.ThrowIfNull(crop);
+        crop.Validate();
+        using var current=RequirePicture(item);
+        SaveProfile(Profile with{Avatar=item.NameOnDisk,Crop=crop});
     }
     Stream? RequirePicture(Media item)
     {

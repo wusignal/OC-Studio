@@ -247,7 +247,7 @@ sealed partial class StudioWindow
             await Confirm(Import(person,Area.Views),"确认导入");
             Check(area==Area.Views&&person!.ArtCount==3&&person.Files.Single(m=>m.IsView).NameOnDisk=="00003.PNG",
                 "dual-view import co-located with art and marked");
-            work=ChoosePortrait(person!);pane=await Popup("设为头像");
+            work=ChoosePortrait(person!);pane=await Popup("下一步");
             var search=FindControls<AutoSuggestBox>(pane).Single(b=>AutomationProperties.GetName(b)=="查找头像稿件");
             var portraits=FindControls<GridView>(pane).First();
             Descendant<TextBox>(search)!.Text="00002";
@@ -255,10 +255,19 @@ sealed partial class StudioWindow
             Program.Trace($"portrait filter value={search.Text} results={portraits.Items.Count} expected={person!.Files.Count(m=>m.Matches("00002"))}");
             Check(portraits.Items.Count==1,"portrait chooser filters by serial number");
             portraits.SelectedIndex=0;
+            Invoke(FindControls<Button>(pane).Single(b=>b.Content as string=="下一步"));
+            pane=await Popup("设为头像");
+            var zoom=FindControls<Slider>(pane).Single();
+            for(int i=0;i<60&&!zoom.IsEnabled;i++)await Task.Delay(50);
+            Check(person!.Avatar==null&&zoom.IsEnabled&&HitsElement((UIElement)pane,zoom),"crop required before choosing portrait");
+            zoom.Value=2;
             await Submit(work,pane,"设为头像");
-            Check(person!.Avatar?.NameOnDisk=="00002.PSD","set portrait from filtered art");
-            await Confirm(ChoosePortrait(person),"清除头像");
-            Check(person.Avatar==null,"remove portrait without deleting art");
+            Check(person.Avatar?.NameOnDisk=="00002.PSD"&&person.Profile.Crop?.Zoom==2,"set cropped portrait from filtered art");
+            await Confirm(CropPortrait(person,person.Files[0]),"取消");
+            Check(person.Avatar?.NameOnDisk=="00002.PSD","cancel replacement leaves portrait intact");
+            work=ChoosePortrait(person);pane=await Popup("下一步");
+            Check(!FindControls<Button>(pane).Any(b=>b.Content as string=="清除头像"),"cannot clear portrait");
+            await Submit(work,pane,"取消");
             fx.Paths=[fx.Document];
             await Confirm(Import(person,Area.Rights),"确认导入");
             Check(area==Area.Rights&&person!.RightsCount==1&&person.ArtCount==3,"import role-specific rights");
@@ -269,6 +278,40 @@ sealed partial class StudioWindow
             Check(restored.People.Single().Profile.Name=="星尘"&&restored.People.Single().RightsCount==1&&
                 restored.People.Single().Files.Single(f=>f.IsView).NameOnDisk=="输入.png","single role export includes correct view, profile and rights");
 
+            var role=person!;
+            Navigate(PageKind.People);await Settle();
+            async Task ClickStar(DependencyObject host,string name)
+            {
+                var button=FindControls<Button>(host).First(b=>AutomationProperties.GetName(b)==name);
+                Check(HitsElement(root,button),name+" reachable");
+                Invoke(button);await Task.Delay(240);await Settle();
+            }
+            await ClickStar(body,"收藏设定");
+            Navigate(PageKind.StarredPeople);await Settle();
+            Check(role.Profile.Starred&&IsPeople&&roleCards.Count==1,"favorite role in sidebar");
+            EnterPerson(role);await Task.Delay(550);
+            await ClickStar(body,"收藏稿件");
+            var starred=role.Files.Single(m=>m.Info.Starred);
+            Check(person==role&&viewer==null,"star click stays on card page");
+            await ToggleArtStar(role.Files.First(m=>m.IsView));
+            Back();await Settle();
+            Check(IsStarredPeople,"role back restores favorites");
+            Navigate(PageKind.StarredArt);await Settle();
+            Check(VisibleFiles().Count==2&&CurrentArea==Area.Art,"two favorite references");
+            search!.Text=role.Profile.Name;await Settle();
+            Check(VisibleFiles().Count==2,"search favorites by role");
+            Inspect(starred);await Task.Delay(440);
+            Check(viewerStar!=null&&previewFiles.Count==2,"favorite viewer opens");
+            await ClickStar(viewer!,"取消收藏稿件");
+            Check(outsideResults&&VisibleFiles().Count==1&&!starred.Info.Starred,"unstar in preview keeps current visible");
+            Step(1);await Settle();
+            Check(previewFiles.Count==1&&previewFiles[slide].IsView&&previewFiles[slide].Info.Starred,"step to remaining favorite");
+            Back();await Task.Delay(450);
+            await ClickStar(body,"取消收藏稿件");
+            Check(VisibleFiles().Count==0&&role.ArtCount==3,"remove final star keeps all art");
+            Navigate(PageKind.StarredPeople);await Settle();
+            await ClickStar(body,"取消收藏设定");
+            Check(!role.Profile.Starred&&roleCards.Count==0,"remove role star preserves role");
             Navigate(PageKind.Providers);
             await Provider(null,"雪原");
             fx.Paths=[fx.Png];

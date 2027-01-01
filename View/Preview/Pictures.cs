@@ -164,8 +164,11 @@ sealed partial class StudioWindow
         else
             Wire(button,"进入"+owner.Profile.Name+"的档案",()=>EnterPerson(owner));
         if(file!=null)
-            LoadWhileVisible(avatar,file,inProfile?lifetime.Token:previewToken.Token,512,
-                bitmap=>avatar.ProfilePicture=bitmap,_=>Tip(avatar,"头像暂时无法显示，请检查图片格式。"));
+        {
+            var crop=owner.Profile.Crop;
+            LoadWhileVisible(avatar,file,inProfile?lifetime.Token:previewToken.Token,crop==null?512:1536,
+                bitmap=>avatar.ProfilePicture=crop==null?bitmap:CropBitmap(bitmap,crop),_=>Tip(avatar,"头像暂时无法显示，请检查图片格式。"));
+        }
         return button;
     }
 

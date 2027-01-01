@@ -2,6 +2,14 @@ namespace OCStudio;
 sealed partial class StudioWindow
 {
     Grid? viewer,stage;
+    Button? viewerStar;
+    void RefreshViewerStar(Media m)
+    {
+        if(viewerStar==null)return;
+        Tip(viewerStar,m.Info.Starred?"取消收藏稿件":"收藏稿件");
+        viewerStar.Content=Icon(m.Info.Starred?Glyph.Star:Glyph.StarOutline,16,m.Info.Starred?Accent:Text);
+        viewerStar.IsEnabled=!HasDraft;
+    }
     Image? fullPhoto;
     TextBlock? zoomLabel,loadLabel;
     Border? previousPhoto,nextPhoto;
@@ -58,7 +66,7 @@ sealed partial class StudioWindow
         if(viewer!=null)root.Children.Remove(viewer);
         previousPhoto=nextPhoto=null;loadLabel=null;
         viewer=null;stage=null;fullPhoto=null;zoomLabel=null;updatePreviewCaption=null;previewBack=null;
-        drag=null;inspector=null;inlineFields=null;inlineError=null;infoButton=null;photoOptions=null;
+        drag=null;inspector=null;inlineFields=null;inlineError=null;infoButton=null;photoOptions=null;viewerStar=null;
     }
     void CloseViewer()
     {
@@ -154,6 +162,8 @@ sealed partial class StudioWindow
         }
         if(m.Area==Area.Art)
         {
+            viewerStar=Tool(Glyph.StarOutline,"收藏稿件",()=>_=ToggleArtStar(previewFiles[slide]));
+            tools.Children.Add(viewerStar);
             infoButton=Btn(Glyph.Info,"图片信息",()=>ToggleInspector(),false,"查看或编辑图片信息  F2");
             infoButton.Style=(Style)Application.Current.Resources["SubtleButtonStyle"];
             tools.Children.Add(infoButton);
@@ -177,7 +187,8 @@ sealed partial class StudioWindow
             drawer.Background=overlay?Fill(Canvas):null;
             if(drawer.Children.FirstOrDefault() is FrameworkElement panel)
                 panel.Width=AdaptiveLayout.PanelWidth(w,layersOpen);
-            FitActions(tools,w<605*TextScale,w<460*TextScale);
+            if(viewerStar!=null)viewerStar.Visibility=w<505*TextScale?Visibility.Collapsed:Visibility.Visible;
+            FitActions(tools,w<675*TextScale,w<460*TextScale);
             top.Padding=Pad(w<570?9:18,0);
         };
         stage=new Grid{Background=Fill(MColors.Transparent)};

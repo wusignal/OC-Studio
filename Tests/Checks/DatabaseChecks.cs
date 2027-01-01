@@ -130,7 +130,7 @@ internal static class DatabaseChecks
         owner=arch.People.Single();
         test(owner.Avatar?.Label=="未命名"&&owner.ArtGroups.SequenceEqual(["相册分组"])&&owner.Config.Data["图片"]![0]!["名称"]==null,
             "null remark and new group survive reopen");
-        owner.SetView(owner.Avatar!,false);owner.SetAvatar(null);
+        owner.SetView(owner.Avatar!,false);owner.SetAvatar(owner.Avatar!,new(.45,.35,2.5));
         owner.Save(owner.Profile with{Alias="星"});
         arch.Import(owner,Area.Views,[psd],new("副视图"));
         arch.Import(owner,Area.Art,[pngSource],new());
@@ -143,7 +143,8 @@ internal static class DatabaseChecks
         arch.ImportTemplates([psd],"工作室");
         arch=new Archive(output,db);owner=arch.People.Single();
         test(owner.Profile.Alias=="星"&&owner.ArtCount==3&&owner.RightsCount==2&&owner.Profile.Views!.Single()=="00002.PSD"&&
-            owner.Files.Single(m=>m.NameOnDisk=="00003.PNG").Label==ArtworkNumbers.Name(pngSource)&&owner.Avatar==null,"database imports and portrait updates");
+            owner.Files.Single(m=>m.NameOnDisk=="00003.PNG").Label==ArtworkNumbers.Name(pngSource)&&owner.Avatar?.NameOnDisk=="00001.PSD"&&
+            owner.Profile.Crop==new PortraitCrop(.45,.35,2.5),"database imports and portrait updates");
         test(arch.Templates.Count==2&&arch.Templates.All(m=>m.Source=="工作室")&&arch.Providers.Single()=="工作室","database provider membership and PSD import");
         int total=arch.All.Count();
         Reject<IOException>(()=>arch.Import(owner,Area.Art,[psd,document],new()),"database batch refuses bad second image");

@@ -305,7 +305,7 @@ sealed partial class StudioWindow
         // entry is the only way to remove the current group.
         string ReadGroup()=>creating&&!string.IsNullOrWhiteSpace(newName.Text)?newName.Text.Trim():SelectedGroup();
         PictureInfo Read()=>new(multiple?"":name.Text.Trim(),
-            artist.Text.Trim(),price.Text.Trim(),date.Text.Trim(),ReadGroup());
+            artist.Text.Trim(),price.Text.Trim(),date.Text.Trim(),ReadGroup(),prior.Starred);
         var initial=Read();
         PictureInfo Validated()
         {
@@ -354,6 +354,13 @@ sealed partial class StudioWindow
     }
     void PictureChanged(Media m,bool synced)
     {
+        if(IsStarredArt)
+        {
+            SyncPreviewOrder();
+            if(viewer!=null&&!HasDraft)DrawInspector();
+            ShowResults(scroller?.VerticalOffset??0);
+            return;
+        }
         if(person==null||m.Owner!=person)return;
         // A group with no members disappears from the filter. Normalize first so both
         // the enlarged picture and the underlying list see the same new result set.

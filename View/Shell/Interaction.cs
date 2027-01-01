@@ -96,7 +96,7 @@ sealed partial class StudioWindow
         if(ctrl&&e.Key==VirtualKey.N&&library!=null)
         {
             e.Handled=true;
-            if(provider is {Length:>0})_=EditFolder();else if(section==PageKind.Providers)_=EditProvider(null);else _=EditPerson(null);
+            if(provider is {Length:>0})_=EditFolder();else if(section==PageKind.Providers)_=EditProvider(null);else if(!IsStarredPeople&&!IsStarredArt)_=EditPerson(null);
         }
     }
 

@@ -33,7 +33,7 @@ sealed partial class StudioWindow
     {
         while(filterBar.Children.Count>1)filterBar.Children.RemoveAt(1);
         var placeholder=IsPeople?"搜索角色、标签或文件":IsProviders?"搜索提供商或模板":
-            provider!=null?"搜索模板或文件夹":area is Area.Art or Area.Views?"搜索文件名、画师或分组":"搜索文件";
+            IsStarredArt?"搜索角色、文件名、画师或分组":provider!=null?"搜索模板或文件夹":area is Area.Art or Area.Views?"搜索文件名、画师或分组":"搜索文件";
         if(filterBar.RowDefinitions.Count==0)
             for(int i=0;i<2;i++)filterBar.RowDefinitions.Add(new(){Height=GridLength.Auto});
         var input=Search(placeholder);
@@ -79,9 +79,9 @@ sealed partial class StudioWindow
         Put(bar,heading);
         var refresh=Tool(Glyph.Refresh,"刷新资料库  F5",()=>_=Refresh());
         if(library==null){Put(bar,refresh,1);return bar;}
-        var tools=Row(8,SimilarButton(),refresh);
+        var tools=IsStarredArt||IsStarredPeople?Row(8,refresh):Row(8,SimilarButton(),refresh);
         if(IsProviders)tools.Children.Add(Btn(Glyph.Add,"新建提供商",()=>_=EditProvider(null),true));
-        else if(IsPeople)tools.Children.Add(Btn(Glyph.Add,"新建角色",()=>_=EditPerson(null),true));
+        else if(IsPeople&&!IsStarredPeople)tools.Children.Add(Btn(Glyph.Add,"新建角色",()=>_=EditPerson(null),true));
         FitHeading(title,tools);
         Put(bar,tools,1);return bar;
     }
@@ -188,6 +188,8 @@ sealed partial class StudioWindow
             var detail=Box(detailScroll,8,Panel,14);detail.Margin=new(0,10,0,0);detail.VerticalAlignment=V.Top;
             Put(detailsHost,detail);Display();
         }
+        var star=RoleStar(p);
+        tools.Children.Add(star);
         tools.Children.Add(Btn(Glyph.Edit,"编辑资料",()=>_=EditPerson(p)));
         tools.Children.Add(More("角色选项",RoleMenu(p,false)));
         Put(top,tools,2);
@@ -195,7 +197,7 @@ sealed partial class StudioWindow
         profileExtras.Add(pageBack!);
         if(summary.Length>0)container.Children.Add(detailsHost);
         if(p.Error!=null)container.Children.Add(Txt(p.Error,12,Alert,false,true));
-        else if(p.HasUnresolvedImages)container.Children.Add(Txt("头像或双视图缺失，请重新选择稿件。",12,Alert,false,true));
+        else if(p.HasUnresolvedImages)container.Children.Add(Txt("头像或设定例图缺失，请重新选择稿件。",12,Alert,false,true));
         var tabs=Columns(-1,0);tabs.Margin=new(0,10,0,0);
         profileExtras.Add(tools);profileExtras.Add(tabs);
         var sections=new SelectorBar{VerticalAlignment=V.Center};
@@ -237,10 +239,11 @@ sealed partial class StudioWindow
             var image=(PersonPicture)portrait.Content;
             image.Width=image.Height=d;portrait.CornerRadius=new(d/2+4);
             top.ColumnSpacing=size.Narrow?7:size.Small?12:16;
+            star.Visibility=size.Inner<495*size.Scale?Visibility.Collapsed:Visibility.Visible;
             tools.Spacing=size.Small?4:9;FitActions(tools,size.Small);
             name.FontSize=size.Narrow?18:size.Small?21:25;
             if(detailScroll!=null)detailScroll.MaxHeight=size.DetailsHeight;
-            bool condensed=size.Inner<(188+sections.Items.Count*119)*size.Scale;
+            bool condensed=size.Inner<(226+sections.Items.Count*119)*size.Scale;
             sections.Visibility=condensed?Visibility.Collapsed:Visibility.Visible;
             picker.Visibility=condensed?Visibility.Visible:Visibility.Collapsed;
             tabs.Margin=new(0,size.Short?4:10,0,condensed?6:0);
@@ -256,9 +259,11 @@ sealed partial class StudioWindow
         if(library==null)return [];
         string q=query.Trim();
         IEnumerable<Media> files=person!=null?person.Files:
+            IsStarredArt?library.People.SelectMany(p=>p.Files).Where(m=>m.Area==Area.Art&&m.Info.Starred):
             provider!=null?library.Templates.Where(m=>m.Source==provider&&
                 (m.TemplatePath==TemplateLocation||q.Length>0&&Origins.Within(m.TemplatePath,TemplateLocation))):[];
-        var result=files.Where(m=>m.InArea(CurrentArea)&&m.Matches(q)&&
+        var result=files.Where(m=>m.InArea(CurrentArea)&&
+            (m.Matches(q)||IsStarredArt&&m.Owner!.Profile.Matches(q))&&
             (CurrentArea!=Area.Art||groupFilter==null||m.Info.Group==groupFilter)).ToList();
         return SortMedia(result);
     }
@@ -307,7 +312,8 @@ sealed partial class StudioWindow
         if(IsPeople)
         {
             IEnumerable<Person> people=library.People.Where(p=>
-                (section!=PageKind.Tag||Rules.Tags(p.Profile.Tags).Contains(tag))
+                (!IsStarredPeople||p.Profile.Starred)
+                &&(section!=PageKind.Tag||Rules.Tags(p.Profile.Tags).Contains(tag))
                 &&(p.Profile.Matches(q)||p.Files.Any(m=>m.Matches(q))));
             if(descending)people=people.Reverse();
             foreach(var p in people)data.Add(w=>PersonCard(p,w));
@@ -348,6 +354,8 @@ sealed partial class StudioWindow
         {
             var blank=groupFilter!=null&&q.Length==0?Empty(Glyph.Filter,"该分组中没有稿件"):
                 q.Length>0?Empty(Glyph.Search,"没有匹配结果"):
+                IsStarredPeople?Empty(Glyph.StarOutline,"还没有收藏的设定"):
+                IsStarredArt?Empty(Glyph.StarOutline,"还没有收藏的稿件"):
                 IsProviders?Empty(Glyph.Store,"还没有提供商"):
                 provider!=null?Empty(Glyph.Upload,"还没有模板"):
                 person!=null?Empty(Glyph.Folder,"暂无"+area.Title()):
@@ -356,7 +364,7 @@ sealed partial class StudioWindow
             ChangeContent(body,(FrameworkElement)blank,direction,cancel);return;
         }
         var kind=IsPeople?AdaptiveLayout.Kind.People:IsProviders?AdaptiveLayout.Kind.Providers:
-            CurrentArea==Area.Views?AdaptiveLayout.Kind.Sheets:provider!=null?AdaptiveLayout.Kind.Templates:AdaptiveLayout.Kind.Artwork;
+            CurrentArea==Area.Views&&person?.Files.Count(m=>m.IsView)==1?AdaptiveLayout.Kind.Sheets:provider!=null?AdaptiveLayout.Kind.Templates:AdaptiveLayout.Kind.Artwork;
         int gap=rows?3:6;
         double raster=root.XamlRoot?.RasterizationScale??1;
         double tile=rows?Inner:AdaptiveLayout.Grid(Inner+2*gap,kind,raster,TextScale).Width-2*gap;

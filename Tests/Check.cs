@@ -191,7 +191,7 @@ try
     Deny(()=>new PictureInfo("x",Date:"2024-13-03").Validate(),"validate date");
     Deny(()=>new PictureInfo("x",Price:"-1.25").Validate(),"validate amount");
     var doc=new Document(folder,Rules.Info);
-    Require(!doc.Data.ContainsKey("收藏"),"new profile has no favorites setting");
+    Require(!doc.Data.ContainsKey("收藏"),"new profile leaves legacy favorites field untouched");
     doc.Data["备注"]="外部补充";doc.Data["收藏"]="old data";doc.Save(doc.Data);
     db=new Archive(dir);
     var p=db.People.Single();
@@ -255,11 +255,11 @@ try
     Require(new Archive(dir).People.Single().Files.Count==4,"failed imports left no media files");
     Require(p.Avatar==null,"missing portrait does not substitute a dual view");
     var avatar=p.Files.First(f=>f.Area==Area.Art);
-    p.SetAvatar(avatar);
+    p.SetAvatar(avatar,new(.6,.4,2));
     var withAvatar=new Archive(dir).People.Single();
     Require(withAvatar.Avatar?.FilePath==avatar.FilePath&&withAvatar.Profile.Avatar==avatar.NameOnDisk&&
         !withAvatar.NeedsSync&&withAvatar.Files.Count==4,"avatar references the existing image by filename");
-    Deny(()=>withAvatar.SetAvatar(avatar),"reject stale or unrelated avatar selection");
+    Deny(()=>withAvatar.SetAvatar(avatar,new()),"reject stale or unrelated avatar selection");
     var portrait=withAvatar.Avatar!;
     var realName=portrait.NameOnDisk;
     var originalBytes=File.ReadAllBytes(portrait.FilePath);
@@ -284,12 +284,13 @@ try
         "choose existing group, keep both pictures separate");
     withAvatar.SetView(withAvatar.Files.First(f=>f.IsView),false);
     var singleView=new Archive(dir).People.Single();
-    Require(singleView.Info.Data["双视图"]!.GetValue<string>()=="00004.PSD"&&singleView.Avatar!=null,"one view stored by complete filename");
+    Require(singleView.Info.Data["设定例图"]!.GetValue<string>()=="00004.PSD"&&singleView.Avatar!=null,"one view stored by complete filename");
     singleView.SetView(singleView.Files.First(f=>f.IsView),false);
     var noViews=new Archive(dir).People.Single();
     Require(noViews.Profile.Views?.Length==0&&noViews.Files.Count==4,"removing view marker retains the artwork");
-    noViews.SetAvatar(null);
-    Require(new Archive(dir).People.Single().Avatar==null,"clear avatar without deleting images");
+    Deny(()=>noViews.Save(noViews.Profile with{Avatar=null,Crop=null}),"cannot clear an assigned portrait");
+    Deny(()=>noViews.SetAvatar(noViews.Avatar!,new(double.NaN,0,2)),"invalid crop rejected");
+    Require(new Archive(dir).People.Single().Profile.Crop==new PortraitCrop(.6,.4,2),"crop survives later edits");
     p=new Archive(dir).People.Single();
     var conflict=new Archive(dir).People.Single();
     p.Edit(p.Files.Where(f=>f.Area==Area.Art).ToDictionary(f=>f,f=>f.Info with{Group="",Artist="新画师"}));

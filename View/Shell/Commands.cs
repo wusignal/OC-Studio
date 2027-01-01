@@ -61,6 +61,7 @@ sealed partial class StudioWindow
     MenuFlyout RoleMenu(Person p,bool home)
     {
         var menu=new MenuFlyout();
+        menu.Items.Add(Command(p.Profile.Starred?Glyph.Star:Glyph.StarOutline,p.Profile.Starred?"取消收藏设定":"收藏设定",()=>_=ToggleRoleStar(p)));
         if(home)
         {
             menu.Items.Add(Command(Glyph.People,"查看角色档案",()=>EnterPerson(p)));
@@ -98,6 +99,8 @@ sealed partial class StudioWindow
         if(IsMarked(m))items.Add(Command(Glyph.Copy,"对照相似图片…",()=>_=ShowSimilar(m)));
         if(m.Area==Area.Art&&m.Owner is Person owner)
         {
+            items.Add(Command(m.Info.Starred?Glyph.Star:Glyph.StarOutline,m.Info.Starred?"取消收藏稿件":"收藏稿件",()=>_=ToggleArtStar(m)));
+            if(IsStarredArt&&!inViewer)items.Add(Command(Glyph.People,"查看角色档案",()=>EnterPerson(owner)));
             if(!inViewer)items.Add(Command(Glyph.Edit,"编辑图片信息…",()=>_=EditInfo(m)));
             var group=new MenuFlyoutSubItem{Text="所属分组",Icon=new FontIcon{Glyph=Glyph.Group}};
             group.Items.Add(Command(Glyph.Add,"新建分组…",()=>_=EditInfo(m,true)));
@@ -110,9 +113,8 @@ sealed partial class StudioWindow
                 group.Items.Add(choice);
             }
             items.Add(group);
-            var portrait=Command(Glyph.People,owner.Avatar==m?"当前头像":"设为头像",()=>_=SavePortrait(owner,m));
-            portrait.IsEnabled=owner.Avatar!=m;items.Add(portrait);
-            items.Add(Command(Glyph.Pin,m.IsView?"取消双视图标记":"标为双视图",()=>_=ToggleView(m)));
+            items.Add(Command(Glyph.People,owner.Avatar==m?"重新裁切头像":"设为头像",()=>_=CropPortrait(owner,m)));
+            items.Add(Command(Glyph.Pin,m.IsView?"取消设定例图标记":"标为设定例图",()=>_=ToggleView(m)));
         }
         if(m.Area==Area.Templates)
         {
@@ -145,7 +147,7 @@ sealed partial class StudioWindow
     Button SortButton()
     {
         var menu=new MenuFlyout();
-        bool art=person!=null&&area is Area.Art or Area.Views;
+        bool art=CurrentArea is Area.Art or Area.Views;
         void Choice(string text,bool on,Action choose)
         {
             var option=new ToggleMenuFlyoutItem{Text=text,IsChecked=on};
@@ -175,7 +177,7 @@ sealed partial class StudioWindow
 
     List<Media> SortMedia(List<Media> files)
     {
-        if(person==null||area is not (Area.Art or Area.Views)||sortMode==OrderBy.Number)
+        if(CurrentArea is not (Area.Art or Area.Views)||sortMode==OrderBy.Number)
         {
             if(descending)files.Reverse();
             return files;

@@ -127,7 +127,11 @@ internal sealed partial class Archive
                     else
                     {
                         using var png=new PngBuffer();
-                        converter!.ToPng(input,png);
+                        try{converter!.ToPng(input,png);}
+                        catch(InvalidDataException e)
+                        {
+                            throw new InvalidDataException($"「{Path.GetFileName(path)}」解码失败，本批文件未导入。",e);
+                        }
                         w.Add(folder+key,png,zone:DownloadZone.Read(input));
                     }
                     var mark=info with{Name=paths.Count>1||useFileName&&info.Name.Length==0?ArtworkNumbers.Name(path):info.Name.Trim()};

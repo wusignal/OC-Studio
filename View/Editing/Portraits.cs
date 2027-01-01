@@ -2,11 +2,11 @@ namespace OCStudio;
 
 sealed partial class StudioWindow
 {
-    Task SavePortrait(Person p,Media? choice)
+    Task SavePortrait(Person p,Media choice,PortraitCrop crop)
     {
         var old=p.Avatar;
-        return RunJob("正在更新头像…",()=>p.SetAvatar(choice),
-            choice==null?"已清除头像，稿件仍保留":"已将「"+choice.Label+"」设为头像",
+        return RunJob("正在更新头像…",()=>p.SetAvatar(choice,crop),
+            "头像已更新",
             ()=>RefreshMarkers(p,old,choice),reload:false);
     }
 
@@ -14,13 +14,19 @@ sealed partial class StudioWindow
     {
         var owner=m.Owner!;
         bool mark=!m.IsView;
-        return RunJob("正在更新双视图…",()=>owner.SetView(m,mark),
-            mark?"已加入双视图":"已取消标记，稿件仍保留",
+        return RunJob("正在更新设定例图…",()=>owner.SetView(m,mark),
+            mark?"已加入设定例图":"已取消标记，稿件仍保留",
             ()=>RefreshMarkers(owner,m,null,area==Area.Views),reload:false);
     }
 
     void RefreshMarkers(Person owner,Media? first,Media? second,bool membershipChanged=false)
     {
+        if(IsStarredArt)
+        {
+            if(viewer!=null){SyncPreviewOrder();DrawInspector();}
+            ShowResults(scroller?.VerticalOffset??0);
+            return;
+        }
         if(person!=owner)return;
         if(viewer==null)ChangeContent(header,(FrameworkElement)PersonHeader(owner));
         else Replace(header,PersonHeader(owner));
@@ -44,8 +50,7 @@ sealed partial class StudioWindow
         {
             var pictures=p.Files.Where(m=>m.Area==Area.Art).ToArray();
             var dialog=new ContentDialog{XamlRoot=root.XamlRoot,Title="选择头像",
-                PrimaryButtonText="设为头像",IsPrimaryButtonEnabled=false,CloseButtonText="取消",
-                SecondaryButtonText=p.Profile.Avatar!=null?"清除头像":"",
+                PrimaryButtonText="下一步",IsPrimaryButtonEnabled=false,CloseButtonText="取消",
                 PrimaryButtonStyle=(Style)Application.Current.Resources["AccentButtonStyle"]};
             var filter=new AutoSuggestBox{PlaceholderText="搜索文件名、画师或分组",QueryIcon=new SymbolIcon(Symbol.Find)};
             AutomationProperties.SetName(filter,"查找头像稿件");
@@ -68,7 +73,7 @@ sealed partial class StudioWindow
             {
                 note.Text=choice==null?$"{p.Profile.Name}  ·  共 {media.Count} 张稿件":
                     $"{p.Profile.Name}  ·  {choice.Label}  ·  {Rules.Size(choice.Size)}";
-                dialog.IsPrimaryButtonEnabled=choice!=null&&choice!=p.Avatar;
+                dialog.IsPrimaryButtonEnabled=choice!=null;
             }
             void Draw()
             {
@@ -108,14 +113,13 @@ sealed partial class StudioWindow
             root.SizeChanged+=Fit;
             try
             {
-                var result=await ShowDialog(dialog);
-                if(result==ContentDialogResult.Secondary){choice=null;confirm=true;}
-                else if(result==ContentDialogResult.Primary&&choice!=null)confirm=true;
+                var result=await ShowDialog(dialog,r=>r==ContentDialogResult.Primary);
+                confirm=result==ContentDialogResult.Primary;
             }
             finally{root.SizeChanged-=Fit;timer.Stop();}
         }
         catch(Exception ex){Fail(ex);}
         finally{stop.Cancel();dialogOpen=false;}
-        if(confirm&&!closed)await SavePortrait(p,choice);
+        if(confirm&&!closed&&choice!=null)await CropPortrait(p,choice);
     }
 }

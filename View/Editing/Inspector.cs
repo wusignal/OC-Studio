@@ -37,6 +37,7 @@ sealed partial class StudioWindow
         inlineFields=null;inlineError=null;
         if(inspector==null||viewer==null)return;
         var m=previewFiles[slide];
+        RefreshViewerStar(m);
         if(photoOptions!=null)
         {
             photoOptions.IsEnabled=true;
@@ -71,6 +72,7 @@ sealed partial class StudioWindow
             bool dirty=HasDraft;
             save.IsEnabled=revert.IsEnabled=dirty;
             if(photoOptions!=null)photoOptions.IsEnabled=!dirty;
+            if(viewerStar!=null)viewerStar.IsEnabled=!dirty;
             if(error.Visibility==Visibility.Visible)Depart(error);
             error.Visibility=Visibility.Collapsed;
         }

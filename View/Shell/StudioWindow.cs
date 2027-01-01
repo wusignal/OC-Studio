@@ -6,7 +6,7 @@ using WinRT.Interop;
 
 namespace OCStudio;
 
-internal enum PageKind { People, Providers, Tag }
+internal enum PageKind { People, Providers, Tag, StarredPeople, StarredArt }
 sealed partial class StudioWindow : Window
 {
     readonly Grid root=Rows(0,-1,0);
@@ -35,8 +35,9 @@ sealed partial class StudioWindow : Window
     string? groupFilter; // null shows everything, an empty string selects ungrouped works.
     bool selecting,offline,busy,closed,dialogOpen;
     // Local preferences last for this window only. The collection view stays independent of the provider catalog.
-    enum ViewArea { People, Work, Sheets, Providers, Templates, Rights }
-    ViewArea ModeKey=>IsPeople?ViewArea.People:IsProviders?ViewArea.Providers:CurrentArea switch
+    enum ViewArea { People, Work, Sheets, Providers, Templates, Rights, StarredPeople, StarredArt }
+    ViewArea ModeKey=>IsStarredArt?ViewArea.StarredArt:IsStarredPeople?ViewArea.StarredPeople:
+        IsPeople?ViewArea.People:IsProviders?ViewArea.Providers:CurrentArea switch
     {
         Area.Templates=>ViewArea.Templates,Area.Views=>ViewArea.Sheets,
         Area.Rights or Area.Other=>ViewArea.Rights,_=>ViewArea.Work
@@ -46,7 +47,7 @@ sealed partial class StudioWindow : Window
     readonly Dictionary<ViewArea,OrderBy> orders=new();
     OrderBy sortMode
     {
-        get=>orders.GetValueOrDefault(ModeKey,ModeKey is ViewArea.Work or ViewArea.Sheets?OrderBy.Number:OrderBy.Name);
+        get=>orders.GetValueOrDefault(ModeKey,ModeKey is ViewArea.Work or ViewArea.Sheets or ViewArea.StarredArt?OrderBy.Number:OrderBy.Name);
         set=>orders[ModeKey]=value;
     }
     readonly HashSet<ViewArea> reversed=[];
@@ -74,10 +75,13 @@ sealed partial class StudioWindow : Window
     double Inner=>Metrics.Inner;
     Action<AdaptiveLayout>? fitHeader,fitTools;
     Action? fitGallery;
-    string PageTitle=>section switch{PageKind.People=>"角色图鉴",PageKind.Providers=>"购买的模板",_=>tag};
-    bool IsPeople=>person==null&&section is PageKind.People or PageKind.Tag;
+    string PageTitle=>section switch{PageKind.People=>"角色图鉴",PageKind.Providers=>"购买的模板",
+        PageKind.StarredPeople=>"收藏的设定",PageKind.StarredArt=>"收藏的稿件",_=>tag};
+    bool IsStarredPeople=>person==null&&section==PageKind.StarredPeople;
+    bool IsStarredArt=>person==null&&section==PageKind.StarredArt;
+    bool IsPeople=>person==null&&section is PageKind.People or PageKind.Tag or PageKind.StarredPeople;
     bool IsProviders=>section==PageKind.Providers&&provider==null;
-    Area CurrentArea=>person==null?Area.Templates:area;
+    Area CurrentArea=>IsStarredArt?Area.Art:person==null?Area.Templates:area;
 
     public StudioWindow()
     {
@@ -304,6 +308,9 @@ sealed partial class StudioWindow : Window
         frame.MenuItems.Add(new NavigationViewItemHeader{Content="资料库"});
         Nav(PageKind.People,"角色图鉴",Glyph.People);
         Nav(PageKind.Providers,"购买的模板",Glyph.Layers);
+        frame.MenuItems.Add(new NavigationViewItemSeparator());
+        Nav(PageKind.StarredArt,"收藏的稿件",Glyph.Star);
+        Nav(PageKind.StarredPeople,"收藏的设定",Glyph.Contact);
         var tags=(library?.People??[]).SelectMany(p=>Rules.Tags(p.Profile.Tags)).Distinct().Order().ToArray();
         if(tags.Length>0)
         {

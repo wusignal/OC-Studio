@@ -95,8 +95,8 @@ sealed partial class StudioWindow
             Check(body.Children[0] is GridView,"native grid");
             var grid=(GridView)body.Children[0];
             var row=(FrameworkElement)grid.ContainerFromIndex(0);
-            Check(links.Keys.All(link=>link.InfoBadge==null)&&links.Values.Count(dest=>dest.page!=PageKind.Tag)==2,
-                "sidebar has only roles and providers, no counts");
+            Check(links.Keys.All(link=>link.InfoBadge==null)&&links.Values.Count(dest=>dest.page!=PageKind.Tag)==4,
+                "sidebar has roles, providers and both favorites without counts");
             var button=Descendant<Button>(row)!;
             Check(button.Content is PersonPicture,"homepage portrait is a button");
             Invoke(button);

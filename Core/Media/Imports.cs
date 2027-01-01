@@ -92,6 +92,8 @@ internal sealed class Converter : IDisposable
         // Some image demuxers need to know the full frame size on a non-seekable pipe.
         // Select them by signature, leaving extension mismatches to FFmpeg's normal probe.
         string? demux=magic switch{
+            // Embedded thumbnails can confuse format probing on a pipe.
+            [0xFF,0xD8,0xFF,..]=>"jpeg_pipe",
             [0x49,0x49,42,0] or [0x4D,0x4D,0,42]=>"tiff_pipe",
             [0x76,0x2F,0x31,1]=>"exr_pipe",
             [0x50,0x37,0x0A or 0x0D,..]=>"pam_pipe",

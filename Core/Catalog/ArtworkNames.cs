@@ -29,7 +29,7 @@ internal sealed class ArtworkNumbers
 internal sealed partial class Archive
 {
     // Keep the live catalog untouched. The exported index and every avatar or
-    // dual-view reference must agree with the exact names written to disk.
+    // example reference must agree with the exact names written to disk.
     internal static LibraryCatalog MapArtworkNames(LibraryCatalog original,string? onlyPerson=null)
     {
         var copy=original.Clone();
@@ -67,8 +67,9 @@ internal sealed partial class Archive
                     reserved.Add(collection+name);
             }
             ReserveReference(info?["头像"]);
-            if(info?["双视图"] is JsonArray views)foreach(var value in views)ReserveReference(value);
-            else ReserveReference(info?["双视图"]);
+            var examples=info?.ContainsKey("设定例图")==true?info["设定例图"]:info?["双视图"];
+            if(examples is JsonArray views)foreach(var value in views)ReserveReference(value);
+            else ReserveReference(examples);
             var names=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
             foreach(var (key,asset) in files)
             {
@@ -85,8 +86,9 @@ internal sealed partial class Archive
             var output=info.DeepClone().AsObject();
             string Map(string file)=>names.GetValueOrDefault(file,file);
             if(output["头像"] is JsonValue avatar)output["头像"]=Map(avatar.GetValue<string>());
-            if(output["双视图"] is JsonValue view)output["双视图"]=Map(view.GetValue<string>());
-            if(output["双视图"] is JsonArray many)
+            if(output.Remove("双视图",out var legacy)&&!output.ContainsKey("设定例图"))output["设定例图"]=legacy;
+            if(output["设定例图"] is JsonValue view)output["设定例图"]=Map(view.GetValue<string>());
+            if(output["设定例图"] is JsonArray many)
                 for(int i=0;i<many.Count;i++)if(many[i] is JsonValue entry)many[i]=Map(entry.GetValue<string>());
             copy.Documents[profile]=output;
         }

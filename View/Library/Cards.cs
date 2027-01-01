@@ -11,7 +11,7 @@ sealed partial class StudioWindow
         TextBlock? total=null;
         if(!selecting)
         {
-            if(!IsPeople&&!IsProviders&&CurrentArea is Area.Art or Area.Views or Area.Templates)
+            if(!IsPeople&&!IsProviders&&!IsStarredArt&&CurrentArea is Area.Art or Area.Views or Area.Templates)
                 right.Children.Add(SimilarButton(true));
             right.Children.Add(SortButton());
         }
@@ -118,7 +118,7 @@ sealed partial class StudioWindow
         if(listMode)
         {
             var horizontal=Columns(86,-1);
-            horizontal.Padding=new(8,7,38,7);horizontal.ColumnSpacing=12;
+            horizontal.Padding=new(8,7,80,7);horizontal.ColumnSpacing=12;
             portrait=Portrait(p,66);Put(horizontal,portrait);Put(horizontal,text,1);
             shell=Tile(horizontal,p.Profile.Name,()=>EnterPerson(p));
         }
@@ -138,7 +138,18 @@ sealed partial class StudioWindow
             Put(vertical,text,0,1);
             shell=Tile(vertical,p.Profile.Name+" · 查看角色档案",()=>EnterPerson(p));
         }
-        if(listMode)Float(shell,Icon(Glyph.Right,14,Hint),18,37);
+        var star=RoleStar(p);
+        if(listMode)
+        {
+            Float(shell,Icon(Glyph.Right,14,Hint),18,37);
+            star.Margin=new(0,0,36,0);
+        }
+        else
+        {
+            star.VerticalAlignment=V.Top;star.Margin=new(8);
+        }
+        star.HorizontalAlignment=H.Right;
+        Put(shell,star);
         roleCards[p.Folder]=new((FrameworkElement)portrait.Content,name);
         ContextActions(shell,()=>RoleMenu(p,true));
         return shell;
@@ -188,7 +199,7 @@ sealed partial class StudioWindow
     string Caption(Media m,bool mark=true,bool price=true,bool fileDetails=true)
     {
         List<string> bits=[];
-        if(m.IsView&&m.Label!="双视图")bits.Add("双视图");
+        if(m.IsView&&m.Label!="设定例图")bits.Add("设定例图");
         if(m.Owner?.Avatar==m)bits.Add("头像");
         if(m.Area==Area.Templates)bits.Add(Rules.ProviderTitle(m.TemplatePath).Replace("/"," › "));
         if(m.Info.Group.Length>0)bits.Add(m.Info.Group);
@@ -201,6 +212,7 @@ sealed partial class StudioWindow
             if(m.Area==Area.Art)bits.Insert(0,Rules.Size(m.Size));else bits.Add(Rules.Size(m.Size));
         }
         if(mark&&IsMarked(m))bits.Insert(0,PictureMark(m));
+        if(IsStarredArt&&fileDetails&&m.Owner!=null)bits.Insert(0,m.Owner.Profile.Name);
         return string.Join("  ·  ",bits);
     }
 
@@ -241,6 +253,7 @@ sealed partial class StudioWindow
                 actions.Children.Add(Tool(Glyph.Move,"移动到",()=>_=ChangeProvider([m])));
                 actions.Children.Add(Tool(Glyph.Download,"导出 PSD 原件",()=>_=ExportOne(m,false)));
             }
+            if(m.Area==Area.Art&&rows)actions.Children.Add(ArtStar(m));
             if(m.Area is Area.Art or Area.Views)actions.Children.Add(edit=Tool(Glyph.Edit,"编辑图片信息",()=>_=EditInfo(m)));
             if(rows&&m.Area!=Area.Templates)actions.Children.Add(LocateTool(m));
         }
@@ -295,7 +308,7 @@ sealed partial class StudioWindow
         else
         {
             var frame=Rows(-1,Math.Ceiling(64*TextScale));
-            var photo=Preview(m,area==Area.Views?300:240,12,9,stretch:true);if(photo is Grid image)image.CornerRadius=new(7,7,0,0);
+            var photo=Preview(m,CurrentArea==Area.Views?300:240,12,9,stretch:true);if(photo is Grid image)image.CornerRadius=new(7,7,0,0);
             Put(frame,photo);
             if(IsMarked(m))
             {
@@ -308,6 +321,13 @@ sealed partial class StudioWindow
             tile=Tile(frame,tip,Click,m);
             tile.VerticalAlignment=V.Stretch;
             Float(tile,actions,9,16);
+            if(m.Area==Area.Art)
+            {
+                var star=ArtStar(m);
+                var plate=new Border{Child=star,Background=Fill(Canvas),CornerRadius=new(5),
+                    Margin=new(8),HorizontalAlignment=H.Right,VerticalAlignment=V.Top};
+                Put(tile,plate);
+            }
             if(m.Area==Area.Templates&&!selecting)
             {
                 var move=actions.Children[1];

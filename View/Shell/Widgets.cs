@@ -25,7 +25,7 @@ internal static class Glyph
         Refresh="\uE72C", Back="\uE72B", Left="\uE76B", Right="\uE76C", Down="\uE70D", Up="\uE70E",
         Grid="\uF0E2", List="\uE8FD", Edit="\uE70F", Delete="\uE74D", Download="\uE896",
         Upload="\uE898", Save="\uE74E", More="\uE712", Close="\uE711", Info="\uE946", Shield="\uEA18",
-        Settings="\uE713", Star="\uE735", Sun="\uE706", Moon="\uE708", Tag="\uE8EC", Sort="\uE8CB",
+        Settings="\uE713", Star="\uE735", StarOutline="\uE734", Contact="\uE77B", Sun="\uE706", Moon="\uE708", Tag="\uE8EC", Sort="\uE8CB",
         Check="\uE73E", Multi="\uE762", Box="\uE739", Checked="\uE73A", Share="\uE8A7", Group="\uF168",
         Store="\uE719", Copy="\uE8C8", Link="\uE8A7", Move="\uE8DE", Fit="\uE9A6",
         Minus="\uE738", Photo="\uEB9F", Pin="\uE718", Key="\uE8D7", Expand="\uE740", Arrow="\uE8A7", Zoom="\uE71E",

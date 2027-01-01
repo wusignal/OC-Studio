@@ -189,7 +189,7 @@ sealed partial class StudioWindow
                 "modal new group retained after full reload");
             await SavePicture(a,a.Info with{Group="雪地"});
             Inspect(b);ToggleInspector();await Task.Delay(260);Zoom(2);
-            await SavePortrait(p,b);
+            await SavePortrait(p,b,new());
             Check(viewer!=null&&p.Avatar==b&&zoom==2&&!HasDraft,"keep current preview when setting portrait");
             await ToggleView(b);
             Check(viewer!=null&&b.IsView&&zoom==2&&p.Profile.Views?.Length==2,"mark dual view without exiting");

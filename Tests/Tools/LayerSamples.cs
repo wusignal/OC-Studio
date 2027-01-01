@@ -217,7 +217,7 @@ internal static class LayerSamples
             var person=lib.People.Single();
             lib.Import(person,Area.Art,[src],new("潮汐","示例画师","35.5","2026-01-02","夏日"));
             var updated=Read().People.Single();
-            updated.SetAvatar(updated.Files.Single());
+            updated.SetAvatar(updated.Files.Single(),new());
         }
         finally{File.Delete(src);}
         db.Verify();

@@ -71,6 +71,47 @@ sealed partial class StudioWindow
                 Program.Trace($"FIT first cell {bounds} slots {((ItemsWrapGrid)view.ItemsPanelRoot).MaximumRowsOrColumns}");
                 Check(bounds.Width>175&&bounds.Right<=body.ActualWidth+2,"card fits viewport");
             }
+            // A non-square source exercises both the center and the two extreme bounds.
+            var pixels=Enumerable.Range(0,24).Select(i=>(byte)i).ToArray();
+            var original=UploadPixels(new(3,2,pixels),default);
+            var edgeCrop=CropBitmap(original,new PortraitCrop(1,.5,1));
+            using(var input=System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions.AsStream(edgeCrop.PixelBuffer))
+            {
+                byte[] actual=new byte[16];input.ReadExactly(actual);
+                Check(edgeCrop.PixelWidth==2&&actual.SequenceEqual(new byte[]{4,5,6,7,8,9,10,11,16,17,18,19,20,21,22,23}),
+                    "portrait clipping selects the expected BGRA rows");
+            }
+            var cropTask=CropPortrait(owner,owner.Files[1]);
+            ContentDialog? CropDialog()=>VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot)
+                .Select(p=>p.Child).OfType<ContentDialog>().FirstOrDefault();
+            await Wait(()=>CropDialog()?.IsPrimaryButtonEnabled==true);
+            var cropPane=CropDialog()!;
+            var range=FindControls<Slider>(cropPane).Single();
+            var apply=FindControls<Button>(cropPane).Single(b=>b.Content as string=="设为头像");
+            range.Value=2;
+            await Resize(400,475);
+            Hit(cropPane,apply,"narrow portrait save");
+            Hit(cropPane,range,"narrow portrait zoom");
+            var viewport=FindControls<Microsoft.UI.Xaml.Controls.Canvas>(cropPane)
+                .First(c=>c.Children.OfType<Image>().Any(i=>i.Source!=null));
+            Hit(cropPane,viewport,"portrait drag surface");
+            await Resize(1100,760);
+            Check(range.Value==2&&owner.Avatar==owner.Files[0],"resize keeps pending crop isolated");
+            Invoke(apply);await cropTask.WaitAsync(TimeSpan.FromSeconds(6));
+            await Wait(()=>Descendant<PersonPicture>(header)?.ProfilePicture is WriteableBitmap {PixelWidth:128,PixelHeight:128});
+            Check(owner.Avatar==owner.Files[1]&&new Core.Archive(Program.Root,storage).People.Single().Profile.Crop?.Zoom==2,
+                "replacement crop is displayed and reopened");
+            var recrop=CropPortrait(owner,owner.Files[1]);
+            await Wait(()=>CropDialog()?.IsPrimaryButtonEnabled==true);
+            cropPane=CropDialog()!;
+            range=FindControls<Slider>(cropPane).Single();
+            Check(range.Value==2,"recrop starts at stored zoom");
+            var reset=FindControls<Button>(cropPane).First(b=>AutomationProperties.GetName(b)=="重置裁切");
+            Invoke(reset);await Task.Delay(170);
+            Check(range.Value==1,"reset crop to original framing");
+            Invoke(FindControls<Button>(cropPane).First(b=>b.Content as string=="取消"));
+            await recrop.WaitAsync(TimeSpan.FromSeconds(6));
+            Check(owner.Profile.Crop?.Zoom==2,"cancel recrop leaves saved crop");
             await Compare();
             Inspect(owner.Files.First(f=>f.Area==Area.Art));
             await Wait(()=>fullPhoto?.Source!=null);

@@ -14,6 +14,10 @@ internal static class LocationChecks
         var target=SafeIO.Child(root,"db-layout",true);
         var legacy=new Archive(original);
         var dir=legacy.CreatePerson(new Profile("映射检查",Avatar:"00003.PNG",Views:["00001.PNG","00003.PNG"]));
+        var old=new Document(dir,Rules.Info);
+        var legacyData=old.Data.DeepClone().AsObject();
+        legacyData["双视图"]=legacyData["设定例图"]!.DeepClone();
+        legacyData.Remove("设定例图");old.Save(legacyData);
         var collection=Path.Join(dir,Rules.Collection);
         using(var converter=new Converter())
         using(var input=SafeIO.Read(sourceImage))
@@ -39,12 +43,34 @@ internal static class LocationChecks
         app=Read();person=app.People.Single();
         test(person.Files.All(m=>m.Label=="雪夜")&&person.Avatar?.NameOnDisk=="00003.PNG"&&person.Files.Count(m=>m.IsView)==2,
             "editing artwork names changes mappings and keeps numbered files");
-        string export=store.Export(app.Database!,root,person.FolderName);
+        var originalAssets=app.Database!.Index.Files.Values.Select(a=>a.Sha256).Order().ToArray();
+        person.Save(person.Profile with{Starred=true});
+        person.SetAvatar(person.Avatar!,new(.45,.66,3));
+        var favorite=person.Files.Single(m=>m.NameOnDisk=="00001.PNG");
+        person.Edit(new Dictionary<Media,PictureInfo>{{favorite,favorite.Info with{Starred=true}}});
+        app=Read();person=app.People.Single();
+        test(person.Profile.Starred&&person.Files.Single(m=>m.Info.Starred).NameOnDisk=="00001.PNG"&&
+            person.Avatar?.NameOnDisk=="00003.PNG"&&person.Profile.Crop==new PortraitCrop(.45,.66,3)&&
+            person.Files.Count(m=>m.IsView)==2,"legacy references, stars and independent crop round trip");
+        test(app.Database!.Index.Files.Values.Select(a=>a.Sha256).Order().SequenceEqual(originalAssets),
+            "stars and cropping do not create or rewrite any assets");
+        var export=store.Export(app.Database!,root,person.FolderName);
         var mapped=new Archive(export).People.Single();
         test(mapped.Avatar?.NameOnDisk=="雪夜 (3).png"&&mapped.Files.Count(m=>m.IsView)==2&&
             mapped.Files.Any(m=>m.NameOnDisk=="雪夜 (2).png")&&mapped.Config.Data["图片"]!.AsArray().All(n=>n!["存储文件名"]!=null),
             "export disambiguates titles and rewrites avatar, dual views and JSON together");
         test(Read().People.Single().Avatar?.NameOnDisk=="00003.PNG","export does not modify original mapping");
+        test(mapped.Profile.Crop==person.Profile.Crop&&mapped.Profile.Starred&&mapped.Files.Single(m=>m.Info.Starred).NameOnDisk=="雪夜.png"
+            &&mapped.Info.Data["设定例图"]!=null,"export maps examples, favorites and crop");
+        person.Save(person.Profile with{Starred=false});
+        favorite=person.Files.Single(m=>m.Info.Starred);
+        person.Edit(new Dictionary<Media,PictureInfo>{{favorite,favorite.Info with{Starred=false}}});
+        app=Read();person=app.People.Single();
+        test(!person.Profile.Starred&&!person.Files.Any(m=>m.Info.Starred)&&person.ArtCount==3&&person.Avatar!=null,
+            "unstar never deletes artwork or portrait");
+        test(new PortraitCrop().Square(500,300)==(100,0,300)&&new PortraitCrop().Square(300,500)==(0,100,300)
+            &&new PortraitCrop(1,1,2).Square(300,500)==(150,350,150)&&new PortraitCrop(0,0,6).Square(1,100)==(0,0,1),
+            "crop center, boundaries and subpixel edge cases");
 
         app.SaveProvider(null,"新店");
         app.CreateTemplateFolder("原作","图包");
