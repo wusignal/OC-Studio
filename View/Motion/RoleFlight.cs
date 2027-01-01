@@ -23,7 +23,7 @@ sealed partial class StudioWindow
         if(!Animations)return null;
         var start=back?identityHeader:roleCards.GetValueOrDefault(p.Folder);
         if(start==null||!start.Portrait.IsLoaded||start.Portrait.ActualWidth<=0||
-            start.Portrait is not PersonPicture{ProfilePicture:ImageSource image})return null;
+            (start.Portrait as PersonPicture??Descendant<PersonPicture>(start.Portrait)) is not {ProfilePicture:ImageSource image})return null;
         if(handoff?.Folder==p.Folder)
         {
             start.Portrait.Opacity=start.Label.Opacity=0;

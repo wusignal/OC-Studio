@@ -189,7 +189,7 @@ sealed partial class StudioWindow
             Put(detailsHost,detail);Display();
         }
         var star=RoleStar(p);
-        tools.Children.Add(star);
+        tools.Children.Add(star);RevealEditNear(top,star,p.Profile.Starred);
         tools.Children.Add(Btn(Glyph.Edit,"编辑资料",()=>_=EditPerson(p)));
         tools.Children.Add(More("角色选项",RoleMenu(p,false)));
         Put(top,tools,2);
@@ -236,7 +236,7 @@ sealed partial class StudioWindow
         picker.SelectionChanged+=(_,_)=>Select(picker.SelectedIndex);
         fitHeader=size=>{
             double d=size.Short||size.Narrow?44:size.Small?54:66;
-            var image=(PersonPicture)portrait.Content;
+            var image=(FrameworkElement)portrait.Content;
             image.Width=image.Height=d;portrait.CornerRadius=new(d/2+4);
             top.ColumnSpacing=size.Narrow?7:size.Small?12:16;
             star.Visibility=size.Inner<495*size.Scale?Visibility.Collapsed:Visibility.Visible;
@@ -264,7 +264,7 @@ sealed partial class StudioWindow
                 (m.TemplatePath==TemplateLocation||q.Length>0&&Origins.Within(m.TemplatePath,TemplateLocation))):[];
         var result=files.Where(m=>m.InArea(CurrentArea)&&
             (m.Matches(q)||IsStarredArt&&m.Owner!.Profile.Matches(q))&&
-            (CurrentArea!=Area.Art||groupFilter==null||m.Info.Group==groupFilter)).ToList();
+            (CurrentArea!=Area.Art||(groupFilter==null?(!InExplorer||m.Info.Group.Length==0):m.Info.Group==groupFilter))).ToList();
         return SortMedia(result);
     }
     // Numbering fills gaps and users can sort by date, price or artist. The
@@ -330,6 +330,17 @@ sealed partial class StudioWindow
         }
         else
         {
+            if(InExplorer&&groupFilter==null)
+            {
+                var groups=person!.Files.Where(m=>m.Area==Area.Art&&m.Info.Group.Length!=0)
+                    .GroupBy(m=>m.Info.Group).Where(g=>g.Key.Has(q)||g.Any(m=>m.Matches(q)))
+                    .OrderBy(g=>g.Key,StringComparer.CurrentCulture);
+                foreach(var g in descending?groups.Reverse():groups)
+                {
+                    var name=g.Key;int count=g.Count();
+                    data.Add(_=>ArtworkFolder(name,count,rows));folderCount++;
+                }
+            }
             if(provider is {Length:>0}&&!selecting)
             {
                 var children=library.ChildrenOf(TemplateLocation).Where(f=>f.Split('/')[^1].Has(q));
@@ -343,6 +354,7 @@ sealed partial class StudioWindow
                 }
             }
             var visible=VisibleFiles();
+            if(CurrentArea==Area.Art&&folderCount==0&&offset==0&&q.Length==0)PrimeArtwork(visible,rows);
             if(selecting)selected.IntersectWith(visible);
             foreach(var media in visible)data.Add(w=>FileSlot(media,w,rows));
         }
@@ -427,6 +439,7 @@ sealed partial class StudioWindow
             fitGallery?.Invoke();
             scroller=Descendant<ScrollViewer>(view);
             if(offset>0)scroller?.ChangeView(null,offset,null,true);
+            if(scroller!=null&&CurrentArea==Area.Art)WarmRows(view,scroller,rows);
         };
         ChangeContent(body,view,direction,cancel);
     }

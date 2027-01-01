@@ -3,9 +3,9 @@ namespace OCStudio;
 sealed partial class StudioWindow
 {
     // Session-only, bounded by the current library. There is no hidden index on the card or PC.
-    readonly record struct PictureVersion(string File,long Size,long Time)
+    readonly record struct PictureVersion(string File,long Size,long Time,string? Digest)
     {
-        public PictureVersion(Media m):this(m.FilePath,m.Size,m.WriteTime){}
+        public PictureVersion(Media m):this(m.FilePath,m.Size,m.WriteTime,m.Digest){}
     }
     Dictionary<PictureVersion,PicturePrint> printCache=[];
     SimilarPictures? similarities;

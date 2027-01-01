@@ -8,6 +8,20 @@ sealed partial class StudioWindow
         var tools=Columns(-1,0);
         var left=Row(6);var right=Row(5);
         ComboBox? grouping=null;
+        DropDownButton? browse=null;
+        Button? parentFolder=null;
+        if(person!=null&&area==Area.Art)
+        {
+            left.Children.Add(browse=BrowseButton());
+            if(InExplorer&&groupFilter!=null)
+            {
+                parentFolder=Pill(Glyph.Back,groupFilter,()=>OpenArtworkGroup(null));
+                Tip(parentFolder,"返回全部分组 · "+groupFilter);
+                var label=(TextBlock)((StackPanel)parentFolder.Content).Children[1];
+                label.MaxWidth=136;label.TextTrimming=TextTrimming.CharacterEllipsis;
+                left.Children.Add(parentFolder);
+            }
+        }
         TextBlock? total=null;
         if(!selecting)
         {
@@ -15,7 +29,7 @@ sealed partial class StudioWindow
                 right.Children.Add(SimilarButton(true));
             right.Children.Add(SortButton());
         }
-        if(person!=null&&area==Area.Art&&person.ArtGroups is { Length:>0 } groups)
+        if(!InExplorer&&person!=null&&area==Area.Art&&person.ArtGroups is { Length:>0 } groups)
         {
             var chooser=grouping=new ComboBox{MinWidth=0,VerticalAlignment=V.Center};
             AutomationProperties.SetName(chooser,"按分组筛选稿件");
@@ -52,17 +66,28 @@ sealed partial class StudioWindow
         Put(tools,left);Put(tools,right,1);
         fitTools=size=>{
             if(search==null)return;
-            bool split=size.SplitFilters(person!=null||provider!=null,selecting);
+            bool split=size.SplitFilters(person!=null||provider!=null,selecting)||browse!=null&&size.Inner<(grouping==null&&parentFolder==null?765:970)*size.Scale;
+            if(browse?.Content is StackPanel mode)
+            {
+                bool tiny=size.Inner<535*size.Scale;
+                mode.Children[1].Visibility=tiny?Visibility.Collapsed:Visibility.Visible;
+                browse.Padding=tiny?Pad(6,3):Pad(10,4);
+            }
             Grid.SetColumnSpan(search,split?2:1);
             Grid.SetRow(filters,split?1:0);Grid.SetColumn(filters,split?0:1);
             Grid.SetColumnSpan(filters,split?2:1);
             search.Width=split?double.NaN:Math.Clamp(size.Inner*(person==null?.36:.31),130,310);
             search.Margin=split?new(0,0,0,6):new(0,0,size.Small?6:12,0);
-            if(grouping!=null)grouping.Width=Math.Clamp(size.Inner*.21,108,210);
-            if(total!=null)total.Visibility=size.Inner<850*size.Scale?Visibility.Collapsed:Visibility.Visible;
+            if(grouping!=null)grouping.Width=Math.Clamp(size.Inner*.16,85,165);
+            if(total!=null)total.Visibility=size.Inner<(browse!=null?1140:850)*size.Scale?Visibility.Collapsed:Visibility.Visible;
             left.Spacing=right.Spacing=size.Small?3:7;
             FitActions(right,size.Inner<920*size.Scale);
             FitActions(left,size.Small,selecting&&size.Narrow);
+            if(parentFolder!=null)
+            {
+                CompactLabel(parentFolder,false);
+                ((TextBlock)((StackPanel)parentFolder.Content).Children[1]).MaxWidth=Math.Clamp(size.Inner-(size.Narrow?255:380)*size.Scale,36,136);
+            }
         };
         fitTools(Metrics);
         return tools;
@@ -130,7 +155,7 @@ sealed partial class StudioWindow
             var backdrop=new Border{Child=portrait,Padding=Pad(8,8),Background=Fill(Mat),CornerRadius=new(7,7,0,0)};
             backdrop.SizeChanged+=(_,e)=>{
                 var d=Math.Clamp(Math.Min(e.NewSize.Height-26,e.NewSize.Width*.50),32,216);
-                var picture=(PersonPicture)portrait.Content;
+                var picture=(FrameworkElement)portrait.Content;
                 picture.Width=picture.Height=d;portrait.CornerRadius=new(d/2+4);
             };
             Put(vertical,backdrop);
@@ -149,7 +174,7 @@ sealed partial class StudioWindow
             star.VerticalAlignment=V.Top;star.Margin=new(8);
         }
         star.HorizontalAlignment=H.Right;
-        Put(shell,star);
+        Put(shell,star);RevealEditNear(shell,star,p.Profile.Starred);
         roleCards[p.Folder]=new((FrameworkElement)portrait.Content,name);
         ContextActions(shell,()=>RoleMenu(p,true));
         return shell;
@@ -237,7 +262,7 @@ sealed partial class StudioWindow
 
     FrameworkElement FileCard(Media m,double width,bool rows)
     {
-        Button? edit=null;
+        Button? edit=null,listStar=null;
         string heading=m.Label;
         bool showPrice=m.Area==Area.Art&&!string.IsNullOrWhiteSpace(m.Info.Price);
         string sub=Caption(m,rows,price:!showPrice);
@@ -253,7 +278,7 @@ sealed partial class StudioWindow
                 actions.Children.Add(Tool(Glyph.Move,"移动到",()=>_=ChangeProvider([m])));
                 actions.Children.Add(Tool(Glyph.Download,"导出 PSD 原件",()=>_=ExportOne(m,false)));
             }
-            if(m.Area==Area.Art&&rows)actions.Children.Add(ArtStar(m));
+            if(m.Area==Area.Art&&rows)actions.Children.Add(listStar=ArtStar(m));
             if(m.Area is Area.Art or Area.Views)actions.Children.Add(edit=Tool(Glyph.Edit,"编辑图片信息",()=>_=EditInfo(m)));
             if(rows&&m.Area!=Area.Templates)actions.Children.Add(LocateTool(m));
         }
@@ -326,7 +351,7 @@ sealed partial class StudioWindow
                 var star=ArtStar(m);
                 var plate=new Border{Child=star,Background=Fill(Canvas),CornerRadius=new(5),
                     Margin=new(8),HorizontalAlignment=H.Right,VerticalAlignment=V.Top};
-                Put(tile,plate);
+                Put(tile,plate);RevealEditNear(tile,star,m.Info.Starred,plate);
             }
             if(m.Area==Area.Templates&&!selecting)
             {
@@ -341,6 +366,7 @@ sealed partial class StudioWindow
         }
         if(selecting)SelectionSurface(tile,m,rows);
         if(edit!=null)RevealEditNear(tile,edit);
+        if(listStar!=null)RevealEditNear(tile,listStar,m.Info.Starred);
         return tile;
     }
 }

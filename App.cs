@@ -27,7 +27,7 @@ internal static class Program
             Root=Path.GetFullPath(testRoot);
         using var scratch=Probe&&View is "editing" or "editing-db" or "image-hit"?new EditorFixture(View!="editing"):null;
         if(scratch!=null)Root=scratch.Folder;
-        using var workflow=Probe&&View is "workflows" or "compact-workflows" or "modal-hit"?new WorkflowFixture():null;
+        using var workflow=Probe&&View is "workflows" or "compact-workflows" or "modal-hit" or "gallery"?new WorkflowFixture():null;
         if(workflow!=null)Root=workflow.Folder;
 #endif
         Trace("run");

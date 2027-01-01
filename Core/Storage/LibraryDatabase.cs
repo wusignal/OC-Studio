@@ -279,6 +279,16 @@ internal sealed class DbWrite(DbSnapshot owner,SqliteConnection db,SqliteTransac
         var asset=AssetStream.Add(db,tx,owner.Storage.Access,stream,modified??DateTime.UtcNow.Ticks,default,zone:zone);
         Index.Files.Add(key,asset);
     }
+    public void Remove(string key,Media item)
+    {
+        if(!Index.Files.Remove(key,out var asset)||!item.RefersTo(asset))
+            throw new IOException("原件已变化，请刷新后再删除。");
+        using var command=db.CreateCommand();
+        command.Transaction=tx;
+        command.CommandText="DELETE FROM assets WHERE id=$id";
+        command.Parameters.AddWithValue("$id",asset.Id);
+        if(command.ExecuteNonQuery()!=1)throw new IOException("找不到要删除的原件。");
+    }
     public void Save(Document doc,JsonObject data)
     {
         var path=owner.Key(doc.FilePath);

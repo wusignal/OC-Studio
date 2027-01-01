@@ -12,7 +12,7 @@ internal readonly record struct AdaptiveLayout(double Width,double Height,double
     public double DetailsHeight=>Math.Clamp(Math.Min(Height*.22,Height-310),48,184);
     public static double DialogWidth(double width,double preferred)=>Math.Clamp(width-112,220,preferred);
     public static double PanelWidth(double width,bool layers)=>Math.Min(Math.Max(1,width-24),
-        layers?Math.Clamp(width*.29,280,342):Math.Clamp(width*.30,318,368));
+        layers?Math.Clamp(width*.30,300,384):Math.Clamp(width*.30,318,368));
     public enum Kind { People,Providers,Artwork,Templates,Sheets }
     public readonly record struct Tiles(int Columns,double Width,double Height);
     // ItemWidth and ItemHeight include the container's outside margins.

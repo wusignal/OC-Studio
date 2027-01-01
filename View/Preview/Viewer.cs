@@ -3,12 +3,14 @@ sealed partial class StudioWindow
 {
     Grid? viewer,stage;
     Button? viewerStar;
+    Action<bool>? updateStar;
     void RefreshViewerStar(Media m)
     {
         if(viewerStar==null)return;
         Tip(viewerStar,m.Info.Starred?"取消收藏稿件":"收藏稿件");
         viewerStar.Content=Icon(m.Info.Starred?Glyph.Star:Glyph.StarOutline,16,m.Info.Starred?Accent:Text);
         viewerStar.IsEnabled=!HasDraft;
+        updateStar?.Invoke(m.Info.Starred);
     }
     Image? fullPhoto;
     TextBlock? zoomLabel,loadLabel;
@@ -60,13 +62,13 @@ sealed partial class StudioWindow
     }
     void DropSlide(bool animate=false)
     {
-        DropLayers();layerButton=null;StopZoom();viewToken?.Cancel();viewToken?.Dispose();viewToken=null;
+        StopGif();DropLayers();layerButton=null;StopZoom();viewToken?.Cancel();viewToken?.Dispose();viewToken=null;
         if(animate)Depart(viewer,0,12,150);
         else if(fullPhoto!=null)fullPhoto.Source=null;
         if(viewer!=null)root.Children.Remove(viewer);
         previousPhoto=nextPhoto=null;loadLabel=null;
         viewer=null;stage=null;fullPhoto=null;zoomLabel=null;updatePreviewCaption=null;previewBack=null;
-        drag=null;inspector=null;inlineFields=null;inlineError=null;infoButton=null;photoOptions=null;viewerStar=null;
+        drag=null;inspector=null;inlineFields=null;inlineError=null;infoButton=null;photoOptions=null;viewerStar=null;updateStar=null;
     }
     void CloseViewer()
     {
@@ -163,7 +165,7 @@ sealed partial class StudioWindow
         if(m.Area==Area.Art)
         {
             viewerStar=Tool(Glyph.StarOutline,"收藏稿件",()=>_=ToggleArtStar(previewFiles[slide]));
-            tools.Children.Add(viewerStar);
+            tools.Children.Add(viewerStar);updateStar=RevealEditNear(top,viewerStar,m.Info.Starred);
             infoButton=Btn(Glyph.Info,"图片信息",()=>ToggleInspector(),false,"查看或编辑图片信息  F2");
             infoButton.Style=(Style)Application.Current.Resources["SubtleButtonStyle"];
             tools.Children.Add(infoButton);
@@ -278,7 +280,7 @@ sealed partial class StudioWindow
     void DisplaySlide(int direction=0)
     {
         if(fullPhoto==null||loadLabel==null||stage==null)return;
-        DropLayers();StopZoom();viewToken?.Cancel();viewToken?.Dispose();
+        StopGif();DropLayers();StopZoom();viewToken?.Cancel();viewToken?.Dispose();
         viewToken=new();
         var m=previewFiles[slide];
         var now=Environment.TickCount64;
@@ -323,6 +325,14 @@ sealed partial class StudioWindow
         {
             // During a run of arrow key repeats, only decode the full-size image we stop on.
             if(rapid)await Task.Delay(75,ct);
+            if(m.Ext==".gif")
+            {
+                var gif=await ReadGif(m,0,ct);
+                if(ct.IsCancellationRequested||closed||fullPhoto==null){gif.Stop();return;}
+                fullPhoto.Source=playingGif=gif;label.Visibility=Visibility.Collapsed;MovePhoto();
+                if(gif.IsAnimatedBitmap)gif.Play();
+                return;
+            }
             var decoded=await ReadImage(m,true,ct);
             if(ct.IsCancellationRequested||closed||fullPhoto==null)return;
             if(HasLayers(m))

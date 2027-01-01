@@ -186,6 +186,7 @@ internal sealed partial class Archive
                 using var input=SafeIO.Read(file);
                 string target;
                 string? key=null;
+                bool gif=false;
                 Profile? newProfile=null;
                 List<Document.Change> changes=[];
                 if(rights)
@@ -199,8 +200,8 @@ internal sealed partial class Archive
                     if(area==Area.Views)person.Info.Check();
                     if(ext==".psd")Psd.Check(input,true);
                     else if(!Rules.Imports.Contains(ext))throw new IOException("不支持此图片格式。");
-                    else converter??=new Converter();
-                    string name=checked(++next).ToString("D5")+(ext==".psd"?".PSD":".PNG");
+                    else if(!(gif=GifData.Check(input,ext)))converter??=new Converter();
+                    string name=checked(++next).ToString("D5")+(ext==".psd"?".PSD":gif?".GIF":".PNG");
                     target=Path.Combine(dest,name);
                     key=section+"/"+name;
                     var info=details with{Name=files.Count==1?details.Name.Trim():""};
@@ -214,7 +215,7 @@ internal sealed partial class Archive
                     }
                 }
                 SafeIO.Write(target,false,output=>{
-                    if(rights||ext==".psd")SafeIO.Copy(input,output);
+                    if(rights||ext==".psd"||gif)SafeIO.Copy(input,output);
                     else{converter!.ToPng(input,output);DownloadZone.Write(output,DownloadZone.Read(input));}
                 },()=>{
                     Volume.Check(Root);person.Id.Check(person.Folder);id.Check(dest);

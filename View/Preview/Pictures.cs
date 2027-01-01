@@ -6,7 +6,7 @@ namespace OCStudio;
 sealed partial class StudioWindow
 {
     CancellationTokenSource previewToken=new();
-    readonly SemaphoreSlim photoSlots=new(2);
+    readonly SemaphoreSlim photoSlots=new(Math.Clamp(Environment.ProcessorCount/3,2,4));
     readonly SemaphoreSlim largeSlot=new(1),dialogSlot=new(1);
     readonly ThumbnailCache thumbs=new();
 
@@ -70,6 +70,8 @@ sealed partial class StudioWindow
     async Task<WriteableBitmap> Thumb(Media file,int edge,CancellationToken token)
     {
         if(thumbs.TryGet(file,edge,out var hit))return hit;
+        if(firstRow.TryGetValue(file,out var pending)&&pending.Edge>=edge)
+            return await pending.Work.WaitAsync(token);
         var bitmap=await ReadImage(file,false,token,edge);
         token.ThrowIfCancellationRequested();
         thumbs.Put(file,edge,bitmap);
@@ -78,7 +80,7 @@ sealed partial class StudioWindow
 
     void CancelPreviews()
     {
-        previewToken.Cancel();previewToken.Dispose();
+        firstRow.Clear();previewToken.Cancel();previewToken.Dispose();
         previewToken=new();
     }
 
@@ -159,6 +161,8 @@ sealed partial class StudioWindow
         var button=new Button{Content=avatar,Style=(Style)Application.Current.Resources["SubtleButtonStyle"],
             HorizontalAlignment=H.Center,VerticalAlignment=V.Center,CornerRadius=new(diameter/2+4),
             Padding=new(3),MinHeight=0,MinWidth=0};
+        if(file?.Ext==".gif")
+            button.Content=AnimatedPortrait(avatar,file,owner.Profile.Crop??new(),diameter,inProfile?lifetime.Token:previewToken.Token);
         if(inProfile)
             Wire(button,(file==null?"选择":"更换")+owner.Profile.Name+"的头像",()=>_=ChoosePortrait(owner));
         else
@@ -181,6 +185,11 @@ sealed partial class StudioWindow
         var image=new Image{Stretch=Stretch.Uniform,HorizontalAlignment=H.Stretch,VerticalAlignment=V.Stretch};
         Put(grid,image);
         int edge=persistent.HasValue?202:height<=72?160:height>255?640:448;
+        if(media.Ext==".gif")
+        {
+            AttachGif(image,media,edge,persistent??previewToken.Token,()=>fallback.Visibility=Visibility.Collapsed);
+            return grid;
+        }
         if(thumbs.TryGet(media,edge,out var ready))
         {
             image.Source=ready;fallback.Visibility=Visibility.Collapsed;

@@ -4,7 +4,7 @@ using System.Diagnostics.CodeAnalysis;
 namespace OCStudio;
 
 // Accessed by the UI thread. Tie each preview to the file revision and size it was decoded for.
-internal sealed class ThumbnailCache(long budget=48L*1024*1024,int capacity=192)
+internal sealed class ThumbnailCache(long budget=112L*1024*1024,int capacity=384)
 {
     sealed record Entry(string Path,long Length,long Modified,int Edge,WriteableBitmap Bitmap)
     {
@@ -50,12 +50,14 @@ internal sealed class ThumbnailCache(long budget=48L*1024*1024,int capacity=192)
         displayed.Clear();sincePrune=0;
     }
 
+    static string Key(Media file)=>file.Digest is {} digest?file.Ext+":"+digest:file.FilePath;
+
     public bool TryGet(Media file,int edge,[NotNullWhen(true)] out WriteableBitmap? bitmap)
     {
         bitmap=null;
-        if(!index.TryGetValue(file.FilePath,out var node))return false;
+        if(!index.TryGetValue(Key(file),out var node))return false;
         var item=node.Value;
-        if(item.Length!=file.Size||item.Modified!=file.WriteTime)
+        if(item.Length!=file.Size||file.Digest==null&&item.Modified!=file.WriteTime)
         {
             Remove(node);return false;
         }
@@ -68,11 +70,12 @@ internal sealed class ThumbnailCache(long budget=48L*1024*1024,int capacity=192)
     public void Put(Media file,int edge,WriteableBitmap bitmap)
     {
         if(TryGet(file,edge,out _))return;
-        if(index.TryGetValue(file.FilePath,out var old))Remove(old);
-        var entry=new Entry(file.FilePath,file.Size,file.WriteTime,edge,bitmap);
+        var key=Key(file);
+        if(index.TryGetValue(key,out var old))Remove(old);
+        var entry=new Entry(key,file.Size,file.WriteTime,edge,bitmap);
         if(entry.Bytes>budget)return;
         while(recent.Last is {} tail&&(used+entry.Bytes>budget||index.Count>=capacity))Remove(tail);
-        index[file.FilePath]=recent.AddFirst(entry);used+=entry.Bytes;
+        index[key]=recent.AddFirst(entry);used+=entry.Bytes;
     }
     void Remove(LinkedListNode<Entry> node)
     {

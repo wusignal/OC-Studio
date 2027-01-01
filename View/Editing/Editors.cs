@@ -368,6 +368,7 @@ sealed partial class StudioWindow
         SyncPreviewOrder();
         if(viewer!=null&&!HasDraft)DrawInspector();
         if(synced)Replace(header,PersonHeader(person));
+        if(InExplorer){ShowResults(scroller?.VerticalOffset??0);return;}
         var files=VisibleFiles();
         if(body.Children.FirstOrDefault() is ListViewBase view&&view.Items.Count==files.Count)
         {

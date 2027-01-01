@@ -129,13 +129,19 @@ sealed partial class StudioWindow
             Inspect(owner.Files.First(m=>HasLayers(m)));
             await Wait(()=>fullPhoto?.Source!=null);
             Hit(root,layerButton!,"artwork PSD layer button");
-            ToggleLayers();await Wait(()=>currentLayers?.Thumbnails.Count==4);
+            ToggleLayers();await Wait(()=>currentLayers?.Thumbnails.Count==3);
             var state=currentLayers!;
             Check(state.Doc.Items.Single(l=>l.IsGroup).Children.Any(l=>l.Clipped),"clipping mask in nested group");
             var names=FindControls<TextBlock>(inspector!).ToList();
             Check(names.Any(t=>t.Text=="剪辑蒙版")&&names.Any(t=>t.Text=="组")&&
                 Center(names.First(t=>t.Text=="剪辑层")).X>Center(names.First(t=>t.Text=="前景")).X,
                 "nested group, clipping label, indentation and thumbnails");
+            var tree=FindControls<ListView>(inspector!).Single();
+            var fold=FindControls<Button>(tree).First(b=>AutomationProperties.GetName(b)=="收起 色样");
+            Invoke(fold);await Task.Delay(370);
+            Check(tree.Items.Count==2&&tree.IsLoaded&&state.Collapsed.Count==1,"collapse without rebuilding layer list");
+            Invoke(fold);await Task.Delay(410);
+            Check(tree.Items.Count==4&&tree.IsLoaded&&state.Collapsed.Count==0,"expand with cached layer rows");
             ToggleInspector();await Task.Delay(315);
             Hit(root,(TextBox)inlineFields!.Initial,"PSD information drawer");
             ToggleLayers();await Task.Delay(325);

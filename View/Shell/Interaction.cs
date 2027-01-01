@@ -22,6 +22,7 @@ sealed partial class StudioWindow
         if(person==p&&area==target)return;
         var transfer=PrepareRole(p,false);LeaveSection(false,transfer!=null);
         if(person==null){returnOffset=scroller?.VerticalOffset??0;returnQuery=query;}
+        folderQuery="";folderScroll=0;
         person=p;provider=null;groupFilter=null;area=target;query="";profileOpen=false;roleTabs.Clear();
         ClearSelection();Notice(null);ShowPage();
         if(transfer!=null)ConnectRole(transfer,p,false);else EnterSection(false);
@@ -40,6 +41,7 @@ sealed partial class StudioWindow
         if(settingsOpen){LeaveSettings();return;}
         if(viewer!=null){AfterEditing(CloseViewer);return;}
         if(selecting){ClearSelection();ShowResults(scroller?.VerticalOffset??0,direction:-1);return;}
+        if(InExplorer&&groupFilter!=null){OpenArtworkGroup(null);return;}
         if(provider!=null&&activeFolder!=null){GoToFolder(Origins.ParentOf(activeFolder),true);return;}
         if(person!=null||provider!=null)
         {
@@ -70,6 +72,8 @@ sealed partial class StudioWindow
                     focused=VisualTreeHelper.GetParent(focused);
                 }
             }
+            if(e.Key==VirtualKey.Delete&&!HasDraft&&CanRemove(previewFiles[slide]))
+            {e.Handled=true;_=RemoveFile(previewFiles[slide]);return;}
             switch((int)e.Key)
             {
                 case 37:Step(-1);break;
@@ -245,6 +249,7 @@ sealed partial class StudioWindow
             }
         }
         if(v=="workflows"&&WorkflowFixture.Current!=null){_=ExerciseWorkflows();return;}
+        if(v=="gallery"&&WorkflowFixture.Current!=null){_=ExerciseGallery();return;}
         if(v=="modal-hit"&&WorkflowFixture.Current!=null){_=CheckDialogInput();return;}
         if(v=="image-hit"&&EditorFixture.Current==Program.Root){_=CheckImageInput();return;}
         if(library==null||library.People.Count==0)return;

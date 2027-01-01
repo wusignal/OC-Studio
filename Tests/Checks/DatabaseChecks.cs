@@ -18,6 +18,7 @@ internal static class DatabaseChecks
         ConsistencyChecks.Run(root,psd,test);
         SignatureChecks.Run(root,test);
         LocationChecks.Run(root,psd,pngSource,test);
+        FileRemovalChecks.Run(root,psd,pngSource,test);
         var source=SafeIO.Child(root,"legacy",true);
         var output=SafeIO.Child(root,"db-test",true);
         string dbPath=LibraryDatabase.PathAt(output);

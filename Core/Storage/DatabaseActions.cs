@@ -103,10 +103,10 @@ internal sealed partial class Archive
         var views=(p.Profile.Views??[]).ToList();
         var numbers=new ArtworkNumbers(draft.Keys.Where(k=>k.StartsWith(collection,StringComparison.OrdinalIgnoreCase))
             .Concat(views).Append(p.Profile.Avatar??""));
-        using var converter=!rights&&paths.Any(path=>!Path.GetExtension(path).Equals(".psd",StringComparison.OrdinalIgnoreCase))?new Converter():null;
+        Converter? converter=null;
         var added=new List<string>();
         Profile? profile=null;
-        db.Write(w=>{
+        try{db.Write(w=>{
             int count=0;
             foreach(var path in paths)
             {
@@ -121,13 +121,15 @@ internal sealed partial class Archive
                 else
                 {
                     if(!Rules.Imports.Contains(ext))throw new IOException("不支持此图片格式。");
-                    string name=numbers.Take(ext==".psd");
+                    bool gif=ext!=".psd"&&GifData.Check(input,ext);
+                    string name=numbers.Take(ext==".psd",gif);
                     string key=collection+name;
                     if(ext==".psd"){Psd.Check(input,true);w.Add(folder+key,input);}
+                    else if(gif)w.Add(folder+key,input);
                     else
                     {
                         using var png=new PngBuffer();
-                        try{converter!.ToPng(input,png);}
+                        try{(converter??=new Converter()).ToPng(input,png);}
                         catch(InvalidDataException e)
                         {
                             throw new InvalidDataException($"「{Path.GetFileName(path)}」解码失败，本批文件未导入。",e);
@@ -146,7 +148,7 @@ internal sealed partial class Archive
                 profile=p.Profile with{Views=views.ToArray()};
                 w.Save(p.Info,profile.Merge(p.Info.Data));
             }
-        });
+        });}finally{converter?.Dispose();}
         foreach(var key in added)p.Indexed(key,draft[key],profile);
     }
 

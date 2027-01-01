@@ -123,9 +123,14 @@ sealed partial class StudioWindow
             if(!inViewer)items.Add(Command(Glyph.Download,"导出 PSD 原件…",()=>_=ExportOne(m,false)));
             items.Add(Command(Glyph.Folder,"连同来源导出…",()=>_=ExportOne(m,true)));
         }
+        if(CanRemove(m))
+        {
+            if(!inViewer&&m.Area==Area.Art)items.Add(Command(Glyph.Download,"导出…",()=>_=ExportMedia(m)));
+            if(items.Count>0)items.Add(new MenuFlyoutSeparator());
+            items.Add(Command(Glyph.Delete,"删除"+(m.Area switch{Area.Art=>"稿件",Area.Templates=>"模板",_=>"版权文件"})+"…",()=>_=RemoveFile(m)));
+        }
         if(m.InDatabase&&m.Area==Area.Art)
         {
-            if(!inViewer)items.Add(Command(Glyph.Download,"导出…",()=>_=ExportMedia(m)));
             return menu;
         }
         if(items.Count>0)items.Add(new MenuFlyoutSeparator());

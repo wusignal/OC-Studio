@@ -13,10 +13,10 @@ internal sealed class ArtworkNumbers
             if(int.TryParse(Path.GetFileNameWithoutExtension(path),NumberStyles.None,CultureInfo.InvariantCulture,out int n)&&n>0)
                 used.Add(n);
     }
-    public string Take(bool psd)
+    public string Take(bool psd,bool gif=false)
     {
         while(!used.Add(next))next=checked(next+1);
-        return (next++).ToString("D5",CultureInfo.InvariantCulture)+(psd?".PSD":".PNG");
+        return (next++).ToString("D5",CultureInfo.InvariantCulture)+(psd?".PSD":gif?".GIF":".PNG");
     }
     public static string Name(string source)=>Path.GetFileNameWithoutExtension(source).Trim();
     public static string OutputName(string name,string extension)

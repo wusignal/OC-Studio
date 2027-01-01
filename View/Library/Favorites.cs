@@ -3,10 +3,10 @@ namespace OCStudio;
 sealed partial class StudioWindow
 {
     Button RoleStar(Person p)=>Tool(p.Profile.Starred?Glyph.Star:Glyph.StarOutline,
-        p.Profile.Starred?"取消收藏设定":"收藏设定",()=>_=ToggleRoleStar(p),p.Profile.Starred);
+        p.Profile.Starred?"取消收藏设定":"收藏设定",()=>_=ToggleRoleStar(p));
 
     Button ArtStar(Media m)=>Tool(m.Info.Starred?Glyph.Star:Glyph.StarOutline,
-        m.Info.Starred?"取消收藏稿件":"收藏稿件",()=>_=ToggleArtStar(m),m.Info.Starred);
+        m.Info.Starred?"取消收藏稿件":"收藏稿件",()=>_=ToggleArtStar(m));
 
     Task ToggleRoleStar(Person p)
     {

@@ -70,7 +70,8 @@ sealed partial class StudioWindow
                 return RunJob("正在准备导入…",()=>library!.Import(p,target,paths,metadata,update,useFileName:paths.Length>1),$"已导入 {paths.Length} 个文件",()=>{
                     if(origin!=target)roleTabs[origin]=previous;
                     roleTabs.Remove(target);
-                    query="";groupFilter=null;area=target;
+                    query="";area=target;
+                    groupFilter=InExplorer&&metadata.Group.Length>0?metadata.Group:null;
                     ShowPage();Appear(body.Children.FirstOrDefault() as FrameworkElement);
                     ScrollToImported(before);
                 },checkPictures:!rights);
@@ -81,7 +82,8 @@ sealed partial class StudioWindow
                     p.Profile.Name+"  ·  "+paths.Length+" 个文件"))))
                     await Save(new PictureInfo());
             }
-            else await PictureForm(p,target,new PictureInfo(paths.Length==1?ArtworkNumbers.Name(paths[0]):""),null,paths.Length,Save);
+            else await PictureForm(p,target,new PictureInfo(paths.Length==1?ArtworkNumbers.Name(paths[0]):"",
+                Group:InExplorer&&target==Area.Art?groupFilter??"":""),null,paths.Length,Save);
         }
         catch(Exception e){Fail(e);}
     }

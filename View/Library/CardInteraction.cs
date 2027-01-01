@@ -43,23 +43,43 @@ sealed partial class StudioWindow
         Apply(chosen);
     }
 
-    void RevealEditNear(Grid tile,Button edit)
+    Action<bool> RevealEditNear(Grid tile,Button edit,bool marked=false,Border? plate=null)
     {
         // Keep layout stable while the cursor approaches. No global pointer hook
         // and no extra per-frame work for cards outside the pointer's path.
-        edit.Opacity=0;
+        edit.Opacity=marked?1:0;
+        if(plate!=null)plate.Background=Fill(MColors.Transparent);
+        if(marked&&edit.Content is FontIcon small){small.FontSize=13;small.Foreground=Fill(Accent);}
         if(Animations)edit.OpacityTransition=new ScalarTransition{Duration=TimeSpan.FromMilliseconds(82)};
         bool keyboard=false,touch=false;
         double proximity=0;
         void Paint()
         {
             var value=keyboard||touch?1:proximity;
+            if(plate!=null)
+            {
+                bool compact=marked&&value<.12;
+                plate.Background=Fill(compact||value>.12?Canvas:MColors.Transparent);
+                plate.CornerRadius=new(compact?12:5);
+                if(plate.RenderTransform is not ScaleTransform scale)
+                {
+                    plate.RenderTransformOrigin=new(.5,.5);
+                    plate.RenderTransform=scale=new ScaleTransform();
+                }
+                scale.ScaleX=scale.ScaleY=marked?.76+.24*value:1;
+            }
+            if(marked)
+            {
+                if(edit.Content is FontIcon icon)icon.FontSize=13+value*3;
+                return;
+            }
             if(Math.Abs(value-edit.Opacity)>.015||value is 0 or 1&&edit.Opacity!=value)edit.Opacity=value;
         }
         void Track(object sender,PointerRoutedEventArgs args)
         {
             if(!edit.IsLoaded)return;
             touch=args.Pointer.PointerDeviceType!=PointerDeviceType.Mouse;
+            if(edit.ActualWidth<=0||edit.ActualHeight<=0)return;
             var p=args.GetCurrentPoint(edit).Position;
             double x=Math.Max(0,Math.Abs(p.X-edit.ActualWidth/2)-edit.ActualWidth/2);
             double y=Math.Max(0,Math.Abs(p.Y-edit.ActualHeight/2)-edit.ActualHeight/2);
@@ -72,5 +92,7 @@ sealed partial class StudioWindow
         edit.PointerEntered+=(_,_)=>{proximity=1;Paint();};
         edit.GotFocus+=(_,_)=>{keyboard=edit.FocusState==FocusState.Keyboard;Paint();};
         edit.LostFocus+=(_,_)=>{keyboard=false;Paint();};
+        Paint();
+        return on=>{marked=on;edit.Opacity=on?1:0;Paint();};
     }
 }
