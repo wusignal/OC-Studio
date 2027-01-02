@@ -198,7 +198,7 @@ internal static class LayerSamples
         SafeIO.CheckAncestors(Path.GetDirectoryName(path)!);
         Directory.CreateDirectory(path);
         LibraryDatabase.CreateIfMissing(path);
-        using var db=new LibraryDatabase(LibraryDatabase.PathAt(path),LibraryProtection.Unlock(LibraryDatabase.Inspect(path).Header));
+        using var db=new LibraryDatabase(LibraryDatabase.PathAt(path),new LibraryProtection(LibraryDatabase.Inspect(path)));
         Archive Read()=>new(path,db);
         var lib=Read();
         lib.CreatePerson(new("纸样"));

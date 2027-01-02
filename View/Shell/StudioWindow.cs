@@ -24,7 +24,6 @@ sealed partial class StudioWindow : Window
     readonly CancellationTokenSource lifetime=new();
     Core.Archive? library;
     LibraryDatabase? storage;
-    WindowLease? windowLease;
     bool locked,loadingStorage;
     Person? person;
     PageKind section;
@@ -85,6 +84,7 @@ sealed partial class StudioWindow : Window
 
     public StudioWindow()
     {
+        ReadPreferences();
         Title="OC Studio · 角色资料库";
         ExtendsContentIntoTitleBar=true;
         Content=root;
@@ -134,14 +134,13 @@ sealed partial class StudioWindow : Window
         settings.TextScaleFactorChanged+=TextScaleChanged;
         root.AddHandler(UIElement.KeyDownEvent,new KeyEventHandler(KeyDown),true);
         AppWindow.Closing+=(_,e)=>{
-            if(activeTransfer!=null){e.Cancel=true;SuspendTransfer();return;}
             if(loadingStorage&&locked){e.Cancel=true;return;}
             if((busy&&operation!="正在读取资料库…")||dialogOpen)e.Cancel=true;
             else if(HasDraft){e.Cancel=true;AfterEditing(Close);}
         };
         Closed+=(_,_)=>{
             closed=true;StopFlight();noticeTimer?.Stop();lifetime.Cancel();ResetMatches(true);storage?.Dispose();settings.TextScaleFactorChanged-=TextScaleChanged;filterTimer.Stop();cardTimer.Stop();settings.ColorValuesChanged-=ColorsChanged;
-            previewToken.Cancel();viewToken?.Cancel();DropLayers();EndImageSession();ReleaseIcons();windowLease?.Dispose();windowLease=null;
+            previewToken.Cancel();viewToken?.Cancel();DropLayers();EndImageSession();ReleaseIcons();
         };
         ApplyColors();
         DrawSidebar();DrawStatus();ShowPage();
@@ -190,12 +189,13 @@ sealed partial class StudioWindow : Window
     void Fail(Exception e)
     {
         Program.Trace(e.ToString());
+        Program.Report(e,"operation");
         var message=e switch
         {
             CatalogChangedException {Reopen:false} when dialogOpen||HasDraft=>
                 "其他窗口已保存更新。请先复制要保留的文字，退出编辑后按 F5 刷新，再核对修改。",
             CatalogChangedException when dialogOpen||HasDraft=>
-                "资料库或保护方式已更换。请先保留你的修改，退出编辑后重新打开资料库。",
+                "资料库已更换。请先保留你的修改，退出编辑后重新打开资料库。",
             Microsoft.Data.Sqlite.SqliteException or IOException=>SafeMessage(e),
             UnauthorizedAccessException=>"文件访问被拒绝。请检查写入权限或存储卡写保护后重试。",
             _=>e.Message
@@ -277,7 +277,7 @@ sealed partial class StudioWindow : Window
         scanLabel=Txt("",12,Accent);
         scanStatus=new Button{Height=26,Padding=Pad(7,1),MinWidth=0,MinHeight=0,
             Style=(Style)Application.Current.Resources["SubtleButtonStyle"],Content=scanLabel};
-        Wire(scanStatus,"查看全库相似图片",()=>_=ShowSimilar());
+        Wire(scanStatus,"查看当前设定的相似图片",()=>_=ShowSimilar());
         Put(bar,scanStatus,2);
         int state=busy?1:offline?2:alert!=null?3:0;
         if(lastState>=0&&state!=lastState)ChangeContent(status,bar);
@@ -318,7 +318,7 @@ sealed partial class StudioWindow : Window
             frame.MenuItems.Add(new NavigationViewItemHeader{Content="角色标签"});
             foreach(var name in tags)Nav(PageKind.Tag,name,Glyph.Tag);
         }
-        var protect=NavigationAction("资料库与保护",Glyph.Shield,OpenStorageSettings);
+        var protect=NavigationAction("设置","\uE713",OpenStorageSettings);
         protect.IsEnabled=library!=null;
         if(settingsOpen)protect.Background=Fill(Tint);
         frame.PaneFooter=Stack(0,protect);

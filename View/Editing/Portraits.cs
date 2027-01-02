@@ -12,6 +12,7 @@ sealed partial class StudioWindow
 
     Task ToggleView(Media m)
     {
+        if(!m.IsImage)return Task.CompletedTask;
         var owner=m.Owner!;
         bool mark=!m.IsView;
         return RunJob("正在更新设定例图…",()=>owner.SetView(m,mark),
@@ -48,7 +49,7 @@ sealed partial class StudioWindow
         bool confirm=false;
         try
         {
-            var pictures=p.Files.Where(m=>m.Area==Area.Art).ToArray();
+            var pictures=p.Files.Where(m=>m.Area==Area.Art&&m.IsImage).ToArray();
             var dialog=new ContentDialog{XamlRoot=root.XamlRoot,Title="选择头像",
                 PrimaryButtonText="下一步",IsPrimaryButtonEnabled=false,CloseButtonText="取消",
                 PrimaryButtonStyle=(Style)Application.Current.Resources["AccentButtonStyle"]};
@@ -97,7 +98,7 @@ sealed partial class StudioWindow
                     if(entry==choice)list.SelectedItem=content;
                 }
                 if(list.SelectedItem==null)choice=null;
-                placeholder.Text=media.Count>0?"":pictures.Length==0?"在角色档案中导入稿件后，即可选作头像。":"没有匹配的稿件";
+                placeholder.Text=media.Count>0?"":pictures.Length==0?"在角色档案中导入图片后，即可选作头像。":"没有匹配的稿件";
                 placeholder.IsHitTestVisible=false;
                 Describe();updating=false;
             }

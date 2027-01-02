@@ -120,11 +120,13 @@ internal sealed partial class Archive
                 }
                 else
                 {
-                    if(!Rules.Imports.Contains(ext))throw new IOException("不支持此图片格式。");
-                    bool gif=ext!=".psd"&&GifData.Check(input,ext);
-                    string name=numbers.Take(ext==".psd",gif);
+                    bool video=target==Area.Art&&VideoFormats.IsVideo(path);
+                    if(!video&&!Rules.Imports.Contains(ext))throw new IOException("不支持此格式，视频只能导入稿件。");
+                    bool gif=!video&&ext!=".psd"&&GifData.Check(input,ext);
+                    string name=numbers.Take(ext==".psd",gif,video?ext:null);
                     string key=collection+name;
-                    if(ext==".psd"){Psd.Check(input,true);w.Add(folder+key,input);}
+                    if(video){VideoFormats.Check(input);w.Add(folder+key,input);}
+                    else if(ext==".psd"){Psd.Check(input,true);w.Add(folder+key,input);}
                     else if(gif)w.Add(folder+key,input);
                     else
                     {
@@ -132,7 +134,7 @@ internal sealed partial class Archive
                         try{(converter??=new Converter()).ToPng(input,png);}
                         catch(InvalidDataException e)
                         {
-                            throw new InvalidDataException($"「{Path.GetFileName(path)}」解码失败，本批文件未导入。",e);
+                            throw new InvalidDataException($"「{Path.GetFileName(path)}」解码失败，本批文件未导入。{e.Message}",e);
                         }
                         w.Add(folder+key,png,zone:DownloadZone.Read(input));
                     }

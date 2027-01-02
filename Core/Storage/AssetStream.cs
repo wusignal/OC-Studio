@@ -16,7 +16,7 @@ internal sealed partial class AssetStream:Stream
     // codecs and the layered PSD reader both require random access.
     const int Chunk=256*1024;
     readonly SqliteConnection connection;
-    readonly SqliteBlob blob;
+    readonly PayloadBlob blob;
     readonly Asset asset;
     readonly RecordCipher cipher;
     readonly byte[] plain=[],encoded=[],nonce=new byte[12],aad=new byte[16];
@@ -29,8 +29,8 @@ internal sealed partial class AssetStream:Stream
     public override bool CanRead=>!disposed;
     public override bool CanWrite=>false;
     public override long Position {get{lock(blob)return position;}set=>Seek(value,SeekOrigin.Begin);}
-    internal const long MaxStoredSize=990_000_000;
-    internal static long StoredSize(long length,bool extra)=>checked(length+(length+Chunk-1)/Chunk*(extra?32:16));
+    internal const long MaxStoredSize=1L<<40;
+    internal static long StoredSize(long length)=>checked(length+(length+Chunk-1)/Chunk*16);
     static void Associated(Span<byte> target,long id,long length)
     {
         BinaryPrimitives.WriteInt64LittleEndian(target,id);
@@ -39,10 +39,10 @@ internal sealed partial class AssetStream:Stream
     public AssetStream(SqliteConnection connection,Asset asset,LibraryProtection protection,bool leaveOpen=false)
     {
         this.connection=connection;this.asset=asset;this.leaveOpen=leaveOpen;
-        blob=new SqliteBlob(connection,"assets","payload",asset.Id,true);
+        blob=new PayloadBlob(connection,asset.Id,asset.Length,true);
         try
         {
-            if(blob.Length!=StoredSize(asset.Length,protection.Protected))throw new InvalidDataException("原件长度不符，请检查资料库。");
+            if(blob.Length!=StoredSize(asset.Length))throw new InvalidDataException("原件长度不符，请检查资料库。");
             cipher=new(protection,asset.Salt.ToByteArray(),false,asset.Segment);
             int capacity=(int)Math.Min(asset.Length,Chunk);
             plain=System.Buffers.ArrayPool<byte>.Shared.Rent(capacity);
@@ -125,16 +125,12 @@ internal sealed partial class AssetStream:Stream
     {
         int origin=zone??DownloadZone.Read(input);
         long size=input.Length;
-        if(size<0||StoredSize(size,protection.Protected)>MaxStoredSize)throw new IOException("单个原件超出资料库单条记录的容量。");
+        if(size<0||size>MaxStoredSize)throw new IOException("单个原件不能超过 1 TiB。");
         input.Position=0;
-        using var cmd=db.CreateCommand();
-        cmd.Transaction=transaction;
-        cmd.CommandText="INSERT INTO assets(payload) VALUES(zeroblob($length)); SELECT last_insert_rowid();";
-        cmd.Parameters.AddWithValue("$length",StoredSize(size,protection.Protected));
-        long id=(long)cmd.ExecuteScalar()!;
-        using var blob=new SqliteBlob(db,"assets","payload",id,false);
+        long id=PayloadBlob.Allocate(db,transaction,size,stop);
+        using var blob=new PayloadBlob(db,id,size,false);
         Guid salt=Guid.NewGuid();
-        using var cipher=new RecordCipher(protection,salt.ToByteArray(),false,protection.Segment);
+        using var cipher=new RecordCipher(protection,salt.ToByteArray(),false,-1);
         using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var bytes=System.Buffers.ArrayPool<byte>.Shared.Rent(Chunk);
         var packed=System.Buffers.ArrayPool<byte>.Shared.Rent(Chunk+cipher.Overhead);
@@ -155,7 +151,7 @@ internal sealed partial class AssetStream:Stream
                 blob.Write(packed.AsSpan(0,length+cipher.Overhead));
             }
             if(input.Length!=size||blob.Position!=blob.Length)throw new IOException("原件写入不完整。");
-            return new(id,size,modified,Convert.ToHexString(hash.GetHashAndReset()),salt,protection.Segment){Zone=origin};
+            return new(id,size,modified,Convert.ToHexString(hash.GetHashAndReset()),salt,-1){Zone=origin};
         }
         finally
         {

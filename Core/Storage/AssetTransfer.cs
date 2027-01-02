@@ -51,8 +51,8 @@ internal sealed partial class AssetStream
     static byte[] Pump(SqliteConnection db,LibraryProtection from,Asset original,CancellationToken stop,Action? pause,
         SqliteBlob? destination=null,LibraryProtection? to=null,Asset? next=null)
     {
-        using var input=new SqliteBlob(db,"assets","payload",original.Id,true);
-        if(input.Length!=StoredSize(original.Length,from.Protected))throw new InvalidDataException("原件长度不符，请检查资料库。");
+        using var input=new PayloadBlob(db,original.Id,original.Length,true);
+        if(input.Length!=StoredSize(original.Length))throw new InvalidDataException("原件长度不符，请检查资料库。");
         using var plainHash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         using var storedHash=destination==null?null:IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var readContext=new byte[16];var writeContext=new byte[16];
@@ -112,19 +112,4 @@ internal sealed partial class AssetStream
     internal static void VerifyPayload(SqliteConnection db,LibraryProtection source,Asset file,CancellationToken stop,Action? pause=null)
         =>Pump(db,source,file,stop,pause);
 
-    internal static (Asset File,byte[] Digest) Transfer(SqliteConnection fromDb,LibraryProtection from,Asset original,
-        SqliteConnection db,SqliteTransaction tx,LibraryProtection target,CancellationToken stop,Action? pause)
-    {
-        pause?.Invoke();
-        stop.ThrowIfCancellationRequested();
-        long size=StoredSize(original.Length,target.Protected);
-        if(size>MaxStoredSize)throw new IOException("单个原件超出资料库单条记录的容量。");
-        using var cmd=db.CreateCommand();
-        cmd.Transaction=tx;
-        cmd.CommandText="INSERT INTO assets(payload) VALUES(zeroblob($length)); SELECT last_insert_rowid();";
-        cmd.Parameters.AddWithValue("$length",size);
-        var written=original with{Id=(long)cmd.ExecuteScalar()!,Salt=Guid.NewGuid(),Segment=target.Segment};
-        using var blob=new SqliteBlob(db,"assets","payload",written.Id,false);
-        return (written,Pump(fromDb,from,original,stop,pause,blob,target,written));
-    }
 }

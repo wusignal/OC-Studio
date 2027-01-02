@@ -15,7 +15,7 @@ sealed partial class StudioWindow
         Put(row,pageBack);Put(row,heading,1);
         return row;
     }
-    bool Animations=>!closed&&(
+    bool Animations=>!closed&&!reduceMotion&&(
 #if STUDIO_PROBE
         (Program.Probe&&Program.View.Contains("motion-"))||
 #endif

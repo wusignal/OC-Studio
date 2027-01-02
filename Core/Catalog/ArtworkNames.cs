@@ -13,10 +13,10 @@ internal sealed class ArtworkNumbers
             if(int.TryParse(Path.GetFileNameWithoutExtension(path),NumberStyles.None,CultureInfo.InvariantCulture,out int n)&&n>0)
                 used.Add(n);
     }
-    public string Take(bool psd,bool gif=false)
+    public string Take(bool psd,bool gif=false,string? videoExtension=null)
     {
         while(!used.Add(next))next=checked(next+1);
-        return (next++).ToString("D5",CultureInfo.InvariantCulture)+(psd?".PSD":gif?".GIF":".PNG");
+        return (next++).ToString("D5",CultureInfo.InvariantCulture)+(videoExtension?.ToUpperInvariant()??(psd?".PSD":gif?".GIF":".PNG"));
     }
     public static string Name(string source)=>Path.GetFileNameWithoutExtension(source).Trim();
     public static string OutputName(string name,string extension)
@@ -52,7 +52,7 @@ internal sealed partial class Archive
                 if(!pair.Key.StartsWith(start,StringComparison.OrdinalIgnoreCase))continue;
                 int slash=pair.Key.IndexOf('/',start.Length);
                 if(slash>=0)reserved.Add(pair.Key[prefix.Length..slash]);
-                else if(Rules.Pictures.Contains(Path.GetExtension(pair.Key).ToLowerInvariant()))files.Add(pair);
+                else if(Rules.Pictures.Contains(Path.GetExtension(pair.Key).ToLowerInvariant())||VideoFormats.IsVideo(pair.Key))files.Add(pair);
             }
             files.Sort((a,b)=>StringComparer.OrdinalIgnoreCase.Compare(a.Key,b.Key));
             if(files.Count==0)continue;

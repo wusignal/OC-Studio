@@ -6,7 +6,7 @@ using System.Text.Json.Nodes;
 namespace OCStudio.Core;
 
 internal sealed class CatalogChangedException(bool reopen):IOException(reopen
-    ?"资料库或保护方式已更换，请重新打开资料库。"
+    ?"资料库已更换，请重新打开资料库。"
     :"其他窗口已更新资料。请按 F5 刷新后再编辑。")
 {
     public bool Reopen=>reopen;
@@ -14,7 +14,7 @@ internal sealed class CatalogChangedException(bool reopen):IOException(reopen
 
 internal sealed partial class LibraryDatabase:IDisposable
 {
-    public const string FileName="OC Studio.db";
+    public const string FileName="OC_Studio.db";
     const int AppId=0x4F435333;
     public string Root {get;}
     public string FilePath {get;}
@@ -49,7 +49,7 @@ internal sealed partial class LibraryDatabase:IDisposable
         using var cmd=Command(db,sql,transaction,args);
         cmd.ExecuteNonQuery();
     }
-    static SqliteConnection OpenFile(string path,bool edit,bool create=false)
+    static SqliteConnection OpenFile(string path,bool edit,bool create=false,bool interchange=false)
     {
         SafeIO.CheckAncestors(Path.GetDirectoryName(path)!);
         foreach(string suffix in new[]{"","-journal","-wal","-shm"})
@@ -83,8 +83,8 @@ internal sealed partial class LibraryDatabase:IDisposable
             {
                 using var a=Command(db,"PRAGMA application_id;");
                 using var v=Command(db,"PRAGMA user_version;");
-                if(a.ExecuteScalar() is not long code||code!=AppId||v.ExecuteScalar() is not 1L)
-                    throw new InvalidDataException("无法识别 OC Studio.db，原文件已保留。");
+                if(a.ExecuteScalar() is not long code||code!=AppId&&(!interchange||code!=PlainId)||v.ExecuteScalar() is not 1L)
+                    throw new InvalidDataException("无法识别 OC_Studio.db，原文件已保留。");
             }
             return db;
         }
@@ -107,15 +107,15 @@ internal sealed partial class LibraryDatabase:IDisposable
         if(!row.Read())throw new InvalidDataException("资料库头信息异常。");
         return ((byte[])row[0],row.GetInt64(1),row.IsDBNull(2)?null:(byte[])row[2],row[3] as byte[]);
     }
-    public static (LockHeader Header,LockHeader? Job) Inspect(string root)
+    public static LockHeader Inspect(string root)
     {
         var path=PathAt(root);
-        static (LockHeader Header,LockHeader? Job) ReadState(string file,bool writable)
+        static LockHeader ReadState(string file,bool writable)
         {
             using var db=OpenFile(file,writable);
-            var info=Identity(db,compare:true);
-            var marker=info.Job??ReadMarker(file,info.Header,info.Revision,info.CatalogId);
-            return (LockHeader.Parse(info.Header),marker==null?null:LockHeader.Parse(marker));
+            var info=Identity(db);
+            if(info.Job!=null)throw new IOException("请在旧版完成待处理任务后再导入。");
+            return LockHeader.Parse(info.Header);
         }
         try{return ReadState(path,false);}
         catch(SqliteException ex) when(ex.SqliteExtendedErrorCode==776) // SQLITE_READONLY_ROLLBACK
@@ -131,7 +131,7 @@ internal sealed partial class LibraryDatabase:IDisposable
         if(!info.Header.AsSpan().SequenceEqual(header))throw new CatalogChangedException(true);
         if(expected!=null&&(expected.Storage!=this||expected.Revision!=info.Revision||
             !expected.CatalogId.Span.SequenceEqual(info.CatalogId)))throw new CatalogChangedException(false);
-        if(!allowJob&&(info.Job!=null||Path.Exists(MarkerPath(FilePath,header))))throw new IOException("资料库正在切换保护方式，请先完成当前任务。");
+        if(info.Job!=null)throw new IOException("旧版任务尚未完成。");
         return info.Revision;
     }
     public DbSnapshot Load(bool allowJob=false)
@@ -142,8 +142,7 @@ internal sealed partial class LibraryDatabase:IDisposable
         using var cmd=Command(db,"SELECT catalog FROM library WHERE id=1 AND length(catalog)<=$limit",tx,("$limit",LibraryCatalog.MaxLength));
         if(cmd.ExecuteScalar() is not byte[] encoded)throw new InvalidDataException("资料库索引过大或缺失。");
         var catalog=LibraryCatalog.Decode(Access,header,rev,encoded);
-        if(catalog.Files.Values.Any(f=>f.Segment< -1||f.Segment>Access.Segment||Access.Protected!=(f.Segment>=0)))
-            throw new InvalidDataException("资料库原件的保护状态不完整。");
+        if(catalog.Files.Values.Any(f=>f.Segment!=-1))throw new InvalidDataException("原件格式不受支持。");
         return new(this,rev,catalog,encoded[..CatalogIdLength]);
     }
     internal void Current(DbSnapshot snapshot)
@@ -235,7 +234,7 @@ internal sealed partial class LibraryDatabase:IDisposable
         Check(db,expected:snapshot,allowJob:allowJob);
         CheckIntegrity(db,token,pause);
         using var count=Command(db,"SELECT count(*) FROM assets");
-        if((long)count.ExecuteScalar()! !=snapshot.Index.Files.Count)throw new InvalidDataException("原件数量与索引不符。");
+        if((long)count.ExecuteScalar()! !=snapshot.Index.Files.Values.Sum(a=>PayloadBlob.Count(a.Length)))throw new InvalidDataException("原件数量与索引不符。");
         int n=0;
         foreach(var (path,asset) in snapshot.Index.Files)
         {
@@ -285,9 +284,11 @@ internal sealed class DbWrite(DbSnapshot owner,SqliteConnection db,SqliteTransac
             throw new IOException("原件已变化，请刷新后再删除。");
         using var command=db.CreateCommand();
         command.Transaction=tx;
-        command.CommandText="DELETE FROM assets WHERE id=$id";
+        long rows=PayloadBlob.Count(asset.Length);
+        command.CommandText="DELETE FROM assets WHERE id BETWEEN $id AND $last";
         command.Parameters.AddWithValue("$id",asset.Id);
-        if(command.ExecuteNonQuery()!=1)throw new IOException("找不到要删除的原件。");
+        command.Parameters.AddWithValue("$last",asset.Id+(rows-1));
+        if(command.ExecuteNonQuery()!=rows)throw new IOException("找不到要删除的原件。");
     }
     public void Save(Document doc,JsonObject data)
     {

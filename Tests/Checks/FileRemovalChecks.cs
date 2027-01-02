@@ -9,7 +9,7 @@ internal static class FileRemovalChecks
         var bytes=Convert.FromHexString("47494638396102000100800000000000FFFFFF21FF0B4E45545343415045322E30030100000021F904000F0000002C0000000002000100000202040A0021F904000F0000002C00000000020001000002024C0A003B");
         File.WriteAllBytes(gif,bytes);
         LibraryDatabase.CreateIfMissing(directory);
-        using var db=new LibraryDatabase(LibraryDatabase.PathAt(directory),LibraryProtection.Unlock(LibraryDatabase.Inspect(directory).Header));
+        using var db=new LibraryDatabase(LibraryDatabase.PathAt(directory),new LibraryProtection(LibraryDatabase.Inspect(directory)));
         Archive Read()=>new(directory,db);
         Read().CreatePerson(new("测试"));
         var a=Read();

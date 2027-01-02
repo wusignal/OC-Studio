@@ -190,7 +190,6 @@ sealed partial class StudioWindow
     async Task<bool> RunJob(string message,Action job,string done,Action? next=null,bool reload=true,bool checkPictures=false,bool changes=true)
     {
         if(busy||closed||locked)return false;
-        if(changes&&!dialogOpen&&!await AllowSignedChange())return false;
         bool applied=false;
         alert=null;Busy(message);
         try
@@ -244,7 +243,7 @@ sealed partial class StudioWindow
             v=v[7..];
             if(v!="security")
             {
-                _=CheckLayout("view",1550,v is "new-group" or "portrait" or "metadata" or "edit" or "new-provider" or "move" or "settings");
+                _=CheckLayout("view",1550,v is "new-group" or "portrait" or "metadata" or "edit" or "new-provider" or "move");
                 if(v=="settings"){_=StorageOptions();return;}
             }
         }

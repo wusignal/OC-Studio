@@ -61,8 +61,14 @@ sealed partial class StudioWindow
             bool rights=target==Area.Rights;
             var origin=area;
             var previous=CurrentTab();
-            var paths=await PickFiles(rights?Rules.RightsFiles:Rules.Imports,500);
+            var extensions=target switch{
+                Area.Rights=>Rules.RightsFiles,
+                Area.Art=>Rules.Imports.Union(VideoFormats.Extensions,StringComparer.OrdinalIgnoreCase),
+                _=>Rules.Imports.Where(ext=>!VideoFormats.IsVideo(ext))
+            };
+            var paths=await PickFiles(extensions,500);
             if(paths.Length==0)return;
+            bool hasVideo=target==Area.Art&&paths.Any(VideoFormats.IsVideo);
             var before=p.Files.Where(m=>m.InArea(target)).Select(m=>m.Relative).ToHashSet(StringComparer.OrdinalIgnoreCase);
             Task<bool> Save(PictureInfo metadata)
             {
@@ -74,7 +80,7 @@ sealed partial class StudioWindow
                     groupFilter=InExplorer&&metadata.Group.Length>0?metadata.Group:null;
                     ShowPage();Appear(body.Children.FirstOrDefault() as FrameworkElement);
                     ScrollToImported(before);
-                },checkPictures:!rights);
+                },checkPictures:!rights&&paths.Any(path=>!VideoFormats.IsVideo(path)));
             }
             if(rights)
             {
@@ -83,7 +89,7 @@ sealed partial class StudioWindow
                     await Save(new PictureInfo());
             }
             else await PictureForm(p,target,new PictureInfo(paths.Length==1?ArtworkNumbers.Name(paths[0]):"",
-                Group:InExplorer&&target==Area.Art?groupFilter??"":""),null,paths.Length,Save);
+                Group:InExplorer&&target==Area.Art?groupFilter??"":""),null,paths.Length,Save,hasVideo:hasVideo);
         }
         catch(Exception e){Fail(e);}
     }
@@ -148,7 +154,6 @@ sealed partial class StudioWindow
             if(files.Count==0){Notice("请先选择要导出的模板。",true);return;}
             var folder=await PickDestination();
             if(folder==null)return;
-            if(storage?.Access.Protected==true&&!await ConfirmPlainExport())return;
             if(library.IsTemplateDirectory(folder)&&!await Ask("导出到当前模板库？","仍然导出",
                 Stack(10,HintLine("导出到此处会在模板列表中产生重复项。"))))return;
             string output="";

@@ -15,13 +15,12 @@ internal static class LayoutMigration
         using(var f=SafeIO.Read(file))
             if(Convert.ToHexString(SHA256.HashData(f))!=expected)throw new IOException("Source digest mismatch.");
         var state=LibraryDatabase.Inspect(root);
-        if(state.Job!=null||state.Header.Mode!=LockMode.None)throw new IOException("Protected or unfinished library.");
-        using var db=new LibraryDatabase(file,LibraryProtection.Unlock(state.Header));
+        using var db=new LibraryDatabase(file,new LibraryProtection(state));
         db.Verify();
         var source=new Archive(root,db);
         var before=source.Database!.Index.Clone();
-        if(source.Warnings.Count>0||before.SigningPublicKey!=null||source.People.Any(p=>p.HasUnresolvedImages))
-            throw new IOException("Review warnings, unresolved images or signature before upgrade.");
+        if(source.Warnings.Count>0||source.People.Any(p=>p.HasUnresolvedImages))
+            throw new IOException("Review warnings, unresolved images before upgrade.");
         var prefix=Rules.Templates+"/";
         var moved=source.Templates.ToDictionary(m=>before.Files[prefix+m.Relative].Id,m=>(m.NameOnDisk,m.TemplatePath));
         bool needed=source.NeedsTemplateLayout;

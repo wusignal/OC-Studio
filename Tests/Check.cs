@@ -8,31 +8,14 @@ static void Require(bool ok,string name)
     Console.WriteLine("PASS  "+name);
 }
 
+if(VideoCodec.TryRunWorker(args,out int exitCode))
+{
+    Environment.ExitCode=exitCode;
+    return;
+}
 if(args is ["--instance-fixture",var instanceRun])
 {
     Environment.ExitCode=InstanceChecks.Child(instanceRun);
-    return;
-}
-if(args is ["--transfer-stress"])
-{
-    TransferStress.Run(Require);
-    return;
-}
-if(args is ["--interrupt-fixture",var runId,var activity])
-{
-    InterruptionChecks.Child(runId,activity);
-    return;
-}
-if(args is ["--signed-sample",var destination])
-{
-    // This helper refuses nonempty or previously existing destinations.
-    LayerSamples.Prepare(destination);
-    var file=LibraryDatabase.PathAt(destination);
-    using var db=new LibraryDatabase(file,LibraryProtection.Unlock(LibraryDatabase.Inspect(destination).Header));
-    using var signer=ECDsa.Create(ECCurve.NamedCurves.nistP256);
-    db.SignDatabase(db.Load(),signer.ExportSubjectPublicKeyInfo(),
-        hash=>signer.SignHash(hash,DSASignatureFormat.Rfc3279DerSequence));
-    Require(db.VerifySignature(db.Load()),"signed UI fixture");
     return;
 }
 if(args.Length==2&&args[0]=="--layer-sample")
@@ -58,7 +41,7 @@ if(args.Length==3&&args[0]=="--compare")
     // the actual decoded stream, not just the stored reference digest.
     string origin=Path.GetFullPath(args[1]),dest=Path.GetFullPath(args[2]);
     using var storage=new LibraryDatabase(LibraryDatabase.PathAt(dest),
-        LibraryProtection.Unlock(LibraryDatabase.Inspect(dest).Header));
+        new LibraryProtection(LibraryDatabase.Inspect(dest)));
     storage.Verify();
     var snapshot=storage.Load();
     var files=new HashSet<string>(snapshot.Index.Files.Keys,StringComparer.Ordinal);
@@ -131,7 +114,7 @@ if(args.Length==2 && args[0] is "--audit" or "--audit-db")
 {
     var timer=System.Diagnostics.Stopwatch.StartNew();
     using var storage=args[0]=="--audit-db"?new LibraryDatabase(LibraryDatabase.PathAt(args[1]),
-        LibraryProtection.Unlock(LibraryDatabase.Inspect(args[1]).Header)):null;
+        new LibraryProtection(LibraryDatabase.Inspect(args[1]))):null;
     var lib=new Archive(args[1],storage);
     Console.WriteLine($"Index open {timer.Elapsed.TotalMilliseconds:F1} ms");
     if(storage!=null)
@@ -167,12 +150,13 @@ static void Deny(Action job,string name)
     throw new Exception("Unexpected success: "+name);
 }
 
-if(args.Length!=0)throw new ArgumentException("Use --audit <root>, --audit-db <root>, --migrate <from> <to>, --compare <source> <database directory>, or no arguments for isolated tests.");
+if(args.Length!=0&&args is not ["--video-large"])throw new ArgumentException("Use --video-large, --audit <root>, --audit-db <root>, --migrate <from> <to>, --compare <source> <database directory>, or no arguments for isolated tests.");
 string tmp=Path.Join(Path.GetTempPath(),"OCStudio-tests-"+Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(tmp);
 var original=Location.Read(tmp);
 try
 {
+    if(args is ["--video-large"]){VideoStorageChecks.Large(tmp,Require);return;}
     string dir=SafeIO.Child(tmp,"sample",true);
     string input=SafeIO.Child(tmp,"input",true);
     string dest=SafeIO.Child(tmp,"out",true);
@@ -240,7 +224,7 @@ try
     Require(File.ReadAllBytes(art[1].FilePath).SequenceEqual(psd),"unaltered artwork PSD bytes");
     byte[] png=File.ReadAllBytes(art[0].FilePath);
     ConversionChecks.Run(png,Require);
-    Require(png.AsSpan(0,8).SequenceEqual(new byte[]{137,80,78,71,13,10,26,10})&&png[25]==6,"embedded FFmpeg outputs RGBA PNG");
+    Require(png.AsSpan(0,8).SequenceEqual(new byte[]{137,80,78,71,13,10,26,10})&&png[25]==6,"Windows encoder outputs RGBA PNG");
     var withComment=Path.Join(input,"注释.png");
     File.WriteAllBytes(withComment,[..png[..^12],..Convert.FromHexString("0000000e74455874436f6d6d656e7400456469746f72f355d940"),..png[^12..]]);
     db.Import(p,Area.Views,[withComment,real],metadata);
@@ -251,7 +235,7 @@ try
     Require(File.ReadAllBytes(views.Single(f=>f.Ext==".psd").FilePath).SequenceEqual(psd),"unaltered view PSD");
     Deny(()=>db.Import(p,Area.Art,[wrong],metadata),"block fake artwork PSD");
     string notImage=Path.Join(input,"文本.png");File.WriteAllText(notImage,"not a real picture");
-    Deny(()=>db.Import(p,Area.Views,[notImage],metadata),"FFmpeg rejects fake image");
+    Deny(()=>db.Import(p,Area.Views,[notImage],metadata),"native decoder rejects fake image");
     Require(new Archive(dir).People.Single().Files.Count==4,"failed imports left no media files");
     Require(p.Avatar==null,"missing portrait does not substitute a dual view");
     var avatar=p.Files.First(f=>f.Area==Area.Art);
@@ -366,9 +350,8 @@ try
     Require(scoped.People.Single(role=>role.Folder==companion).RightsCount==1&&
         scoped.People.Single(role=>role.Folder==folder).RightsCount==2,"first import creates only this role's rights folder");
     LayerSamples.Run(Require);
-    OCStudio.ClipboardApi.Run(Require);
     DatabaseChecks.Run(tmp,real,ppm,Require);
-    InterruptionChecks.Run(tmp,Require);
+    VideoStorageChecks.Run(tmp,real,Require,Deny);
     SimilarityChecks.Run(tmp,Require);
     Regression.Run(tmp,real,Require);
     ReviewCases.Run(tmp,real,Require,Deny);

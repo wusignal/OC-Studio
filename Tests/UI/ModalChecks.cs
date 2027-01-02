@@ -55,16 +55,15 @@ sealed partial class StudioWindow
                     .All(p=>p.Child is not ContentDialog),"hit and dismiss "+label);
             }
             // Reproduce the no-device result without opening any hardware or reading any PIN.
-            Busy("正在读取 YubiKey…");await Task.Delay(310);Busy(null);
-            await Test(Inform("签名未完成","未找到 YubiKey。请检查连接和 Windows 智能卡服务。"),"确定");
+            Busy("正在读取存档…");await Task.Delay(310);Busy(null);
+            await Test(Inform("导入未完成","找不到所选文件。"),"确定");
             var scale=root.XamlRoot.RasterizationScale;
             AppWindow.Resize(new((int)(415*scale),(int)(485*scale)));
             await Task.Delay(245);
             await Test(Inform("完整性检查通过"),"确定");
-            await Test(ShowSignatureComplete(),"完成");
-            await Test(Decision("继续修改？","继续",SignedWarning),"取消");
+            await Test(Decision("覆盖当前资料库？","导入"),"取消");
             await Test(EditPerson(null),"取消");
-            await Test(Inform("签名未完成","未找到 YubiKey。请检查连接和 Windows 智能卡服务。"),"确定");
+            await Test(Inform("导入未完成","找不到所选文件。"),"确定");
             Check(library.People.Count==0,"modal tests leave the empty catalog unchanged");
             Program.Trace("PASS all modal input checks");
         }

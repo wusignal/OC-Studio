@@ -9,15 +9,13 @@ namespace OCStudio.Core;
 
 internal sealed class LibraryCatalog
 {
-    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    public byte[]? SigningPublicKey {get;set;}
     public List<string> People {get;set;}=[];
     public Dictionary<string,JsonObject> Documents {get;set;}=new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string,Asset> Files {get;set;}=new(StringComparer.OrdinalIgnoreCase);
     // Payload descriptors are immutable. JsonObject is mutable, including its
     // nested nodes, so a transaction needs its own document graph for rollback.
     public LibraryCatalog Clone(bool isolateDocuments=false)=>new(){
-        SigningPublicKey=SigningPublicKey?.ToArray(),People=[..People],
+        People=[..People],
         Documents=isolateDocuments?Documents.ToDictionary(p=>p.Key,p=>p.Value.DeepClone().AsObject(),StringComparer.OrdinalIgnoreCase):
             new(Documents,StringComparer.OrdinalIgnoreCase),
         Files=new(Files,StringComparer.OrdinalIgnoreCase)
@@ -41,7 +39,6 @@ internal sealed class LibraryCatalog
     }
     public void Validate()
     {
-        if(SigningPublicKey is { Length:<48 or >1024 })throw new InvalidDataException("签名公钥长度异常。");
         if(People==null||Documents==null||Files==null||People.Distinct(StringComparer.OrdinalIgnoreCase).Count()!=People.Count)
             throw new InvalidDataException("资料库目录记录异常。");
         foreach(var name in People)
@@ -49,13 +46,16 @@ internal sealed class LibraryCatalog
             if(name==null||name.Contains('/'))throw new InvalidDataException("角色路径无效。");
             PathCheck(Rules.Characters+"/"+name);
         }
-        var seen=new HashSet<long>();
-        foreach(var (path,file) in Files)
+        long previousEnd=0;
+        foreach(var (path,file) in Files.OrderBy(x=>x.Value?.Id))
         {
             PathCheck(path);
-            if(file==null||file.Length is <0 or >AssetStream.MaxStoredSize||file.Id<=0||!seen.Add(file.Id)||
+            if(file==null||file.Length is <0 or >AssetStream.MaxStoredSize||file.Id<=previousEnd||
+                file.Id>long.MaxValue-(PayloadBlob.Count(file.Length)-1)||
+                file.Modified<0||file.Modified>DateTime.MaxValue.Ticks||
                 file.Zone is not (0 or 3 or 4)||file.Salt==Guid.Empty||file.Sha256 is not {Length:64}||!file.Sha256.All(char.IsAsciiHexDigit))
                 throw new InvalidDataException("资料库文件索引无效。");
+            previousEnd=file.Id+(PayloadBlob.Count(file.Length)-1);
         }
         foreach(var (path,doc) in Documents)
         {
@@ -81,10 +81,10 @@ internal sealed class LibraryCatalog
         try
         {
             if(data.Length>MaxLength-64)throw new IOException("资料库索引过大。");
-            var output=new byte[data.Length+(access.Protected?64:48)];
+            var output=new byte[data.Length+48];
             var salt=output.AsSpan(0,32);
             RandomNumberGenerator.Fill(salt);
-            using var cipher=new RecordCipher(access,salt,true,access.Segment);
+            using var cipher=new RecordCipher(access,salt,true,-1);
             // Each write derives a fresh per-catalog key from a 256-bit random salt.
             cipher.Encode(new byte[12],data,output.AsSpan(32),Context(header,revision));
             return output;
@@ -93,8 +93,8 @@ internal sealed class LibraryCatalog
     }
     public static LibraryCatalog Decode(LibraryProtection access,byte[] header,long revision,byte[] blob)
     {
-        if(blob.Length>MaxLength||blob.Length<(access.Protected?65:49))throw new InvalidDataException("资料库索引长度异常。");
-        using var cipher=new RecordCipher(access,blob.AsSpan(0,32),true,access.Segment);
+        if(blob.Length>MaxLength||blob.Length<49)throw new InvalidDataException("资料库索引长度异常。");
+        using var cipher=new RecordCipher(access,blob.AsSpan(0,32),true,-1);
         var data=new byte[blob.Length-32-cipher.Overhead];
         try
         {

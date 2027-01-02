@@ -14,12 +14,13 @@ sealed partial class StudioWindow
     int scanned,scanTotal;
     Action? updateReview;
 
-    static bool Comparable(Media file)=>file.IsImage&&file.Area is Area.Art or Area.Templates;
-    bool IsMarked(Media file)=>similarities?.Marked.Contains(file)==true;
+    Person? scanPerson;
+    static bool Comparable(Media file)=>file.IsImage&&file.Area==Area.Art;
+    bool IsMarked(Media file)=>person!=null&&file.Owner==person&&similarities?.Marked.Contains(file)==true;
     void ResetMatches(bool forget)
     {
         var last=matching;matching=null;last?.Cancel();
-        similarities=null;
+        similarities=null;scanPerson=null;
         if(forget)printCache=[];
     }
 
@@ -100,7 +101,8 @@ sealed partial class StudioWindow
 
     async Task ScanPictures(bool fresh=false)
     {
-        if(library==null||closed||matching!=null)return;
+        if(library==null||closed||matching!=null||person==null)return;
+        var owner=scanPerson=person;
         var index=library;
         using var source=CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         matching=source;
@@ -112,11 +114,11 @@ sealed partial class StudioWindow
         });
         try
         {
-            var items=index.All.Where(Comparable).ToArray();
+            var items=owner.Files.Where(Comparable).ToArray();
             scanned=0;scanTotal=items.Length;
             updateReview?.Invoke();DrawScanStatus();
             var result=await Task.Run(()=>ReadPrints(index,items,prior,Progress,source.Token),source.Token);
-            if(closed||index!=library||matching!=source||source.IsCancellationRequested)return;
+            if(closed||person!=owner||index!=library||matching!=source||source.IsCancellationRequested)return;
             printCache=result.Prints.ToDictionary(k=>new PictureVersion(k.Key),k=>k.Value);
             var old=similarities;
             similarities=result;

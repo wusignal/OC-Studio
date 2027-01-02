@@ -53,7 +53,7 @@ sealed partial class StudioWindow
             button.Resources["SplitButtonForegroundSecondary"]=ink;
             button.Resources["SplitButtonBorderBrushDivider"]=ink;
         }
-        Tip(button,"导入"+target.Title()+"  Ctrl+I  ·  展开可选其他文件类型");
+        Tip(button,"导入"+target.Title()+(target==Area.Art?"（图片或视频）":"")+"  Ctrl+I  ·  展开可选其他文件类型");
         button.Click+=(_,_)=>{if(person==owner&&!busy&&!dialogOpen)_=Import(owner,target);};
         return button;
     }
@@ -95,13 +95,14 @@ sealed partial class StudioWindow
     {
         var menu=new MenuFlyout();
         var items=menu.Items;
-        if(!inViewer&&m.IsImage)items.Add(Command(Glyph.Photo,"查看大图",()=>Inspect(m)));
+        if(!inViewer&&m.IsVideo)items.Add(Command(Glyph.Play,"播放视频",()=>Inspect(m)));
+        else if(!inViewer&&m.IsImage)items.Add(Command(Glyph.Photo,"查看大图",()=>Inspect(m)));
         if(IsMarked(m))items.Add(Command(Glyph.Copy,"对照相似图片…",()=>_=ShowSimilar(m)));
         if(m.Area==Area.Art&&m.Owner is Person owner)
         {
             items.Add(Command(m.Info.Starred?Glyph.Star:Glyph.StarOutline,m.Info.Starred?"取消收藏稿件":"收藏稿件",()=>_=ToggleArtStar(m)));
             if(IsStarredArt&&!inViewer)items.Add(Command(Glyph.People,"查看角色档案",()=>EnterPerson(owner)));
-            if(!inViewer)items.Add(Command(Glyph.Edit,"编辑图片信息…",()=>_=EditInfo(m)));
+            if(!inViewer)items.Add(Command(Glyph.Edit,m.IsVideo?"编辑视频信息…":"编辑图片信息…",()=>_=EditInfo(m)));
             var group=new MenuFlyoutSubItem{Text="所属分组",Icon=new FontIcon{Glyph=Glyph.Group}};
             group.Items.Add(Command(Glyph.Add,"新建分组…",()=>_=EditInfo(m,true)));
             group.Items.Add(new MenuFlyoutSeparator());
@@ -113,8 +114,11 @@ sealed partial class StudioWindow
                 group.Items.Add(choice);
             }
             items.Add(group);
-            items.Add(Command(Glyph.People,owner.Avatar==m?"重新裁切头像":"设为头像",()=>_=CropPortrait(owner,m)));
-            items.Add(Command(Glyph.Pin,m.IsView?"取消设定例图标记":"标为设定例图",()=>_=ToggleView(m)));
+            if(m.IsImage)
+            {
+                items.Add(Command(Glyph.People,owner.Avatar==m?"重新裁切头像":"设为头像",()=>_=CropPortrait(owner,m)));
+                items.Add(Command(Glyph.Pin,m.IsView?"取消设定例图标记":"标为设定例图",()=>_=ToggleView(m)));
+            }
         }
         if(m.Area==Area.Templates)
         {

@@ -33,11 +33,28 @@ internal static class ConversionChecks
                     _=>ex.Message.Contains("超时")
                 };
             }
-            check(failed,"FFmpeg preserves input failure: "+mode);
+            check(failed,"native converter preserves input failure: "+mode);
         }
         using var output=new MemoryStream();
         using var normal=new MemoryStream(png,false);
         decoder.ToPng(normal,output);
         check(output.ToArray().SequenceEqual(png),"conversion works again after a cancelled reader");
+        using var fallback=new MemoryStream();
+        normal.Position=0;
+        ExternalDecoder.BuiltIn.ToPng(normal,fallback);
+        check(fallback.Length>44,"bundled FFmpeg worker decodes a still image");
+
+        // A self-contained, uncompressed YUV420 frame: no sample download or external encoder.
+        using var yuv=new MemoryStream();
+        yuv.Write("YUV4MPEG2 W64 H64 F25:1 Ip A1:1 C420jpeg\nFRAME\n"u8);
+        yuv.Write(Enumerable.Repeat((byte)128,64*64*3/2).ToArray());
+        yuv.Position=0;
+        var cover=VideoCodec.Cover(yuv,CancellationToken.None);
+        check(cover.Length>44,"video worker produces a PNG from a bounded stream");
+        using var cancelled=new CancellationTokenSource();
+        cancelled.Cancel();
+        bool stopped=false;
+        try{VideoCodec.Cover(yuv,cancelled.Token);}catch(OperationCanceledException){stopped=true;}
+        check(stopped,"cancelled cover does not start a worker");
     }
 }

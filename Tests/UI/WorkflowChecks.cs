@@ -145,36 +145,6 @@ sealed partial class StudioWindow
             }
             Grid[] Shades()=>root.Children.OfType<Grid>().Where(g=>g.Name=="DialogShade").ToArray();
             await Settle();
-            using(var transfer=new TransferState())
-            {
-                var checkpoint=transfer.PauseAsync();
-                Check(!checkpoint.IsCompleted&&transfer.PauseRequested,
-                    "pause request waits for the active writer");
-                var writer=Task.Run(transfer.WaitForResume,transfer.Stop.Token);
-                Check(await checkpoint.WaitAsync(TimeSpan.FromSeconds(4))&&!writer.IsCompleted,
-                    "pause is acknowledged only at a blocked boundary");
-                transfer.Continue();
-                await writer.WaitAsync(TimeSpan.FromSeconds(4));
-                var pending=transfer.PauseAsync();
-                transfer.Continue();
-                Check(!await pending&&!transfer.PauseRequested,"released request cannot acknowledge a later pause");
-                var cancelled=transfer.PauseAsync();
-                writer=Task.Run(transfer.WaitForResume,transfer.Stop.Token);
-                await cancelled.WaitAsync(TimeSpan.FromSeconds(4));
-                transfer.Stop.Cancel();
-                try{await writer.WaitAsync(TimeSpan.FromSeconds(4));}catch(OperationCanceledException){}
-                Check(writer.IsCanceled,"cancelling a paused worker releases it");
-            }
-            var completion=ShowSignatureComplete();
-            var finish=await Popup("完成");
-            Check(finish is ContentDialog{Title:"签名完成",PrimaryButtonText:"完成",Content:null} result&&
-                string.IsNullOrEmpty(result.SecondaryButtonText)&&string.IsNullOrEmpty(result.CloseButtonText),
-                "signature completion contains one action and no helper text");
-            ((ContentDialog)finish).Hide();
-            await Task.Delay(370);
-            Check(!completion.IsCompleted&&dialogOpen,"implicit dismissal cannot bypass signature acknowledgement");
-            await Submit(completion,finish,"完成");
-            Check(!dialogOpen&&Shades().Length==0,"acknowledgement releases the modal shade");
             var work=EditPerson(null);
             var pane=await Popup("创建");
             Input(pane,"姓名").Text="星屑";
@@ -397,7 +367,7 @@ sealed partial class StudioWindow
             using(var pixels=frameSample.PixelBuffer.AsStream())
                 Check(pixels.ReadByte()==11,"uploaded sample visible in active session");
             var imageToken=imageSession.Token;
-            ForgetSession();LockedPage();
+            ForgetSession();
             using(var pixels=frameSample.PixelBuffer.AsStream())
                 Check(imageToken.IsCancellationRequested&&pixels.ReadByte()==0&&pixels.ReadByte()==0&&
                     pixels.ReadByte()==0&&pixels.ReadByte()==0&&storage==null&&library==null,

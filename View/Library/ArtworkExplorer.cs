@@ -32,7 +32,7 @@ sealed partial class StudioWindow
     void SwitchBrowse(bool folders)
     {
         if(folderMode==folders)return;
-        folderMode=folders;
+        folderMode=folders;SavePreferences();
         groupFilter=null;folderScroll=0;folderQuery="";
         ShowResults(direction:folders?1:-1);
     }
@@ -51,7 +51,7 @@ sealed partial class StudioWindow
 
     FrameworkElement ArtworkFolder(string name,int count,bool rows)
     {
-        var details=Stack(4,Txt(name,14,Text,true),Txt($"{count} 张稿件",12,Sub));
+        var details=Stack(4,Txt(name,14,Text,true),Txt($"{count} 份稿件",12,Sub));
         details.VerticalAlignment=V.Center;Tip(details,name);
         var folder=Icon(Glyph.Folder,rows?30:50,Accent);
         Grid layout;

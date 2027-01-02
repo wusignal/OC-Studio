@@ -1,0 +1,33 @@
+name: Windows build
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            make diffutils curl tar xz mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-zlib mingw-w64-ucrt-x86_64-pkgconf
+      - name: Compile FFmpeg from pinned source
+        shell: msys2 {0}
+        run: bash Codec/build-media.sh
+      - name: Test and publish
+        shell: cmd
+        run: call build.cmd
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OC-Studio-win-x64
+          path: bin/Release/**/publish/OC Studio.exe
+          if-no-files-found: error

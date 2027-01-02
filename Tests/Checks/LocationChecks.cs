@@ -25,7 +25,7 @@ internal static class LocationChecks
         File.Copy(Path.Join(collection,"00001.PNG"),Path.Join(collection,"00003.PNG"));
         legacy.SaveProvider(null,"原作");legacy.ImportTemplates([psd],"原作");
         LibraryDatabase.Migrate(original,target);
-        using var store=new LibraryDatabase(LibraryDatabase.PathAt(target),LibraryProtection.Unlock(LibraryDatabase.Inspect(target).Header));
+        using var store=new LibraryDatabase(LibraryDatabase.PathAt(target),new LibraryProtection(LibraryDatabase.Inspect(target)));
         Archive Read()=>new(target,store);
         var app=Read();
         var prior=app.Templates.Single().Digest;

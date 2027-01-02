@@ -30,7 +30,7 @@ sealed partial class StudioWindow
 
     async Task CropPortrait(Person owner,Media item)
     {
-        if(closed||busy||dialogOpen||HasDraft||item.Owner!=owner||item.Area!=Area.Art)return;
+        if(closed||busy||dialogOpen||HasDraft||item.Owner!=owner||item.Area!=Area.Art||!item.IsImage)return;
         var crop=owner.Avatar==item?owner.Profile.Crop??new():new PortraitCrop();
         bool accepted=false;
         using var stop=CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token,imageSession.Token);

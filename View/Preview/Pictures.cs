@@ -8,12 +8,33 @@ sealed partial class StudioWindow
     CancellationTokenSource previewToken=new();
     readonly SemaphoreSlim photoSlots=new(Math.Clamp(Environment.ProcessorCount/3,2,4));
     readonly SemaphoreSlim largeSlot=new(1),dialogSlot=new(1);
+    readonly SemaphoreSlim coverSlot=new(1);
     readonly ThumbnailCache thumbs=new();
+
+    static async Task<Stream> VideoCover(Media item,CancellationToken stop)
+    {
+        // Most formats only need a few packets. Late MP4 indices and some
+        // other containers require seeking; stage those alone on disk.
+        byte[] png;
+        try
+        {
+            using var input=new VideoStream(item,stop);
+            png=VideoCodec.Cover(input,stop);
+        }
+        catch(Exception ex) when(ex is IOException or InvalidDataException)
+        {
+            stop.ThrowIfCancellationRequested();
+            using var temp=await VideoTemp.CreateAsync(item,stop);
+            png=VideoCodec.Cover(temp.SourcePath,stop);
+        }
+        return new MemoryStream(png,false);
+    }
 
     static async Task<Pixels> Decode(Media item,int edge,CancellationToken stop)
     {
         stop.ThrowIfCancellationRequested();
-        using var source=item.OpenCurrent();
+        using var source=item.IsVideo?await VideoCover(item,stop):item.OpenCurrent();
+        stop.ThrowIfCancellationRequested();
         if(item.Ext==".psd")return Psd.Preview(source,edge,stop);
         // The decoder sniffs the stream. An existing JPEG with a .PNG name is left alone.
         using var stream=source.AsRandomAccessStream();
@@ -53,7 +74,7 @@ sealed partial class StudioWindow
     }
     async Task<WriteableBitmap> ReadImage(Media m,bool large,CancellationToken stop,int edge=540)
     {
-        var slots=large?largeSlot:edge==202?dialogSlot:photoSlots;
+        var slots=m.IsVideo?coverSlot:large?largeSlot:edge==202?dialogSlot:photoSlots;
         await slots.WaitAsync(stop);
         try
         {
@@ -179,12 +200,20 @@ sealed partial class StudioWindow
     FrameworkElement Preview(Media? media,double height,double radius=7,int pad=10,CancellationToken? persistent=null,bool stretch=false)
     {
         var grid=new Grid{Background=Fill(Mat),Height=stretch?double.NaN:height,CornerRadius=new(Math.Min(radius,7)),Padding=new(pad)};
-        var fallback=Icon(media==null?Glyph.Photo:Glyph.Album,Math.Clamp(height*.17,16,34),Hint);
+        var fallback=Icon(media==null?Glyph.Photo:media.IsVideo?Glyph.Video:Glyph.Album,Math.Clamp(height*.17,16,34),Hint);
         Put(grid,fallback);
         if(media==null)return grid;
         var image=new Image{Stretch=Stretch.Uniform,HorizontalAlignment=H.Stretch,VerticalAlignment=V.Stretch};
         Put(grid,image);
         int edge=persistent.HasValue?202:height<=72?160:height>255?640:448;
+        if(media.IsVideo)
+        {
+            // Share a single cover across grid, list and metadata editor.
+            edge=448;
+            Put(grid,new Border{Child=Icon(Glyph.Play,height<=72?10:15,Text),Background=Fill(Canvas),
+                CornerRadius=new(16),Padding=new(height<=72?4:8),HorizontalAlignment=H.Left,
+                VerticalAlignment=V.Bottom,IsHitTestVisible=false});
+        }
         if(media.Ext==".gif")
         {
             AttachGif(image,media,edge,persistent??previewToken.Token,()=>fallback.Visibility=Visibility.Collapsed);
@@ -197,7 +226,8 @@ sealed partial class StudioWindow
         else LoadWhileVisible(image,media,persistent??previewToken.Token,edge,
             bitmap=>{image.Source=bitmap;fallback.Visibility=Visibility.Collapsed;},
             ex=>{
-                fallback.Glyph=Glyph.ImageError;Tip(grid,"无法预览 · "+ex.Message);
+                if(media.IsVideo)Tip(grid,"无法提取封面，仍可尝试播放或导出原件。");
+                else{fallback.Glyph=Glyph.ImageError;Tip(grid,"无法预览 · "+ex.Message);}
                 Program.Trace("preview "+ex);
             });
         return grid;

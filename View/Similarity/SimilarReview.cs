@@ -18,7 +18,7 @@ sealed partial class StudioWindow
     }
     Button SimilarButton(bool compact=false)
     {
-        const string tip="检查全库相似图片，包括所有角色的稿件和购买的模板";
+        const string tip="仅检查当前设定的稿件";
         var button=Btn(Glyph.Copy,"相似图片",()=>_=ShowSimilar(),false,tip);
         if(compact)button.Style=(Style)Application.Current.Resources["SubtleButtonStyle"];
         return button;
@@ -71,7 +71,9 @@ sealed partial class StudioWindow
 
     async Task ShowSimilar(Media? focus=null)
     {
-        if(closed||dialogOpen||busy||library==null)return;
+        if(closed||dialogOpen||busy||library==null||person==null||focus!=null&&focus.Owner!=person)return;
+        Dictionary<Media,Media?>? removal=null;
+        bool batch=false;
         dialogOpen=true;
         using var life=CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         CancellationTokenSource? pictures=null;
@@ -92,7 +94,7 @@ sealed partial class StudioWindow
             var regions=new List<FrameworkElement>();
             var photos=new List<Grid>(2);
             Action? fitControls=null;
-            double SideHeight()=>Math.Clamp(root.ActualHeight-(surface.Width<580?448:397),84,326);
+            double SideHeight()=>Math.Clamp(root.ActualHeight-(surface.Width<580?468:412),84,326);
             void Fit(object sender,SizeChangedEventArgs args)
             {
                 surface.Width=AdaptiveLayout.DialogWidth(args.NewSize.Width,872);
@@ -122,7 +124,7 @@ sealed partial class StudioWindow
                 return b;
             }
             Media? exportAfter=null;
-            Grid Side(Media m,PicturePrint print,CancellationToken token)
+            Grid Side(Media m,Media other,PicturePrint print,CancellationToken token)
             {
                 var side=Rows(0,0);side.RowSpacing=10;
                 double height=SideHeight();
@@ -146,6 +148,21 @@ sealed partial class StudioWindow
                 Put(text,Stack(4,file,caption));
                 Put(text,m.InDatabase?ActionButton(Glyph.Download,"导出原件 "+m.Label,()=>{exportAfter=m;dialog.Hide();}):
                     ActionButton(Glyph.Open,"在文件夹中显示 "+m.Label,()=>Open(m.FilePath,true)),1);
+                if(ComparableArt(m,other)&&!HasDraft)
+                {
+                    var keep=new Button{Content="保留此图",Padding=Pad(8,4),IsEnabled=other!=other.Owner!.Avatar};
+                    Tip(keep,keep.IsEnabled?"删除另一张稿件":"另一张是当前头像，不能删除");
+                    keep.Click+=(_,_)=>{removal=new(){{other,m}};dialog.Hide();};
+                    text.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
+                    text.RowDefinitions.Add(new(){Height=GridLength.Auto});
+                    text.RowDefinitions.Add(new(){Height=GridLength.Auto});
+                    Put(text,keep,2);
+                    text.SizeChanged+=(_,e)=>{
+                        bool small=e.NewSize.Width<275*TextScale;
+                        Grid.SetRow(keep,small?1:0);Grid.SetColumn(keep,small?0:2);
+                        Grid.SetColumnSpan(keep,small?3:1);
+                    };
+                }
                 Put(side,text,0,1);
                 return side;
             }
@@ -175,7 +192,7 @@ sealed partial class StudioWindow
                 zoomButton.Content="同步放大";
                 lens=new(this,pair,zoomButton,pictures.Token);
                 var split=Columns(-1,-1);split.ColumnSpacing=16;
-                Put(split,Side(a,similarities.Prints[a],pictures.Token));Put(split,Side(b,similarities.Prints[b],pictures.Token),1);
+                Put(split,Side(a,b,similarities.Prints[a],pictures.Token));Put(split,Side(b,a,similarities.Prints[b],pictures.Token),1);
                 position.Text=$"{index+1} / {pairs.Length}";
                 if(direction!=0)Depart(compare.Children.FirstOrDefault() as FrameworkElement,-9*direction,0,90);
                 Replace(compare,split);
@@ -184,6 +201,7 @@ sealed partial class StudioWindow
             void Draw()
             {
                 if(closed||life.IsCancellationRequested)return;
+                dialog.PrimaryButtonText="";
                 if(matching!=null)
                 {
                     dialog.CloseButtonText="在后台继续";dialog.SecondaryButtonText="停止检测";
@@ -201,6 +219,8 @@ sealed partial class StudioWindow
                     return;
                 }
                 var all=result.Pairs.Where(pair=>focus==null||pair.Includes(focus)).ToArray();
+                if(!HasDraft&&all.Any(p=>ComparableArt(p.First,p.Second)))
+                    dialog.PrimaryButtonText=focus==null?"一键去重":"此图去重";
                 pairs=focus==null?BestMatches(all):all;
                 index=0;compare=new Grid();position=Txt("",13,Sub,true);
                 var top=Columns(-1,0);top.ColumnSpacing=6;
@@ -208,7 +228,7 @@ sealed partial class StudioWindow
                 top.RowDefinitions.Add(new(){Height=GridLength.Auto});
                 var options=Columns(-1,0);options.ColumnSpacing=5;Put(top,options,1);
                 string title=focus!=null?"与 "+focus.Label+" 相似的图片":
-                    $"已检查 {result.Prints.Count} 张    ·    {result.Marked.Count} 张相似";
+                    $"{person.Profile.Name}  ·  已检查 {result.Prints.Count} 张    ·    {result.Marked.Count} 张相似";
                 var heading=Txt(title,14,Text,true);Tip(heading,title);Put(top,heading);
                 if(result.Skipped.Count>0)
                 {
@@ -289,7 +309,7 @@ sealed partial class StudioWindow
             if(similarities==null&&matching==null)_=ScanPictures();
             else Draw();
             root.SizeChanged+=Fit;
-            try{await ShowDialog(dialog);}finally{root.SizeChanged-=Fit;}
+            try{batch=await ShowDialog(dialog)==ContentDialogResult.Primary;}finally{root.SizeChanged-=Fit;}
             if(exportAfter!=null&&!closed)DispatcherQueue.TryEnqueue(()=>_=ExportMedia(exportAfter));
         }
         catch(Exception ex){Fail(ex);}
@@ -297,5 +317,19 @@ sealed partial class StudioWindow
         {
             updateReview=null;life.Cancel();pictures?.Dispose();dialogOpen=false;
         }
+        if(closed||HasDraft||similarities==null||library==null)return;
+        try
+        {
+            if(batch)removal=await PlanRemoval(similarities,focus);
+            else if(removal!=null)
+            {
+                var (drop,keep)=removal.Single();
+                string Name(Media m)=>$"{m.Label}  ·  {similarities.Prints[m].Width} × {similarities.Prints[m].Height}  ·  {Rules.Size(m.Size)}";
+                if(!await Decision("永久删除另一张稿件？","删除",$"保留  {Name(keep!)}\n删除  {Name(drop)}\n删除后无法恢复。"))return;
+            }
+            if(removal is {Count:>0})
+                await RunJob("正在去重…",()=>library.RemoveArt(removal),$"已删除 {removal.Count} 张重复稿件",checkPictures:true);
+        }
+        catch(Exception ex){Fail(ex);}
     }
 }

@@ -7,7 +7,7 @@ internal static class TemplateChecks
     {
         var dir=SafeIO.Child(root,"template-checks",true);
         LibraryDatabase.CreateIfMissing(dir);
-        using var store=new LibraryDatabase(LibraryDatabase.PathAt(dir),LibraryProtection.Unlock(LibraryDatabase.Inspect(dir).Header));
+        using var store=new LibraryDatabase(LibraryDatabase.PathAt(dir),new LibraryProtection(LibraryDatabase.Inspect(dir)));
         Archive View()=>new(dir,store);
         void Reject(Action action,string name)
         {
@@ -60,7 +60,7 @@ internal static class TemplateChecks
         // Model a pre-fix, already persisted name collision without creating conflicting physical paths.
         var legacy=SafeIO.Child(root,"template-legacy",true);
         LibraryDatabase.CreateIfMissing(legacy);
-        using var old=new LibraryDatabase(LibraryDatabase.PathAt(legacy),LibraryProtection.Unlock(LibraryDatabase.Inspect(legacy).Header));
+        using var old=new LibraryDatabase(LibraryDatabase.PathAt(legacy),new LibraryProtection(LibraryDatabase.Inspect(legacy)));
         using var bytes=SafeIO.Read(psd);
         const string location="Config.JSON/config.json";
         const string relative=location+"/示例.psd";

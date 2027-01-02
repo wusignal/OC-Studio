@@ -25,7 +25,7 @@ sealed partial class StudioWindow
         TextBlock? total=null;
         if(!selecting)
         {
-            if(!IsPeople&&!IsProviders&&!IsStarredArt&&CurrentArea is Area.Art or Area.Views or Area.Templates)
+            if(person!=null&&area is Area.Art or Area.Views)
                 right.Children.Add(SimilarButton(true));
             right.Children.Add(SortButton());
         }
@@ -57,7 +57,7 @@ sealed partial class StudioWindow
             }
         }
         if(person!=null&&(query.Trim().Length>0||groupFilter!=null))
-            left.Children.Add(total=Txt(area is Area.Art or Area.Views?$"{count} 张":$"{count} 个文件",12,Hint));
+            left.Children.Add(total=Txt(area==Area.Art?$"{count} 份":area==Area.Views?$"{count} 张":$"{count} 个文件",12,Hint));
         if(IsPeople||IsProviders||CurrentArea is not (Area.Rights or Area.Other))
         {
             right.Children.Add(Tool(Glyph.Grid,"卡片视图",()=>SwitchLayout(false),!listMode));
@@ -129,7 +129,7 @@ sealed partial class StudioWindow
         var name=Txt(p.Profile.Name+(string.IsNullOrWhiteSpace(p.Profile.Alias)?"":"   ·   "+p.Profile.Alias),listMode?16:19,Text,true);
         name.HorizontalAlignment=H.Left;
         bool narrow=width<374&&!listMode;
-        var details=Row(narrow?4:6,Icon(Glyph.Album,14,Hint),Txt($"{art} 张稿件",12,Sub));
+        var details=Row(narrow?4:6,Icon(Glyph.Album,14,Hint),Txt($"{art} 份稿件",12,Sub));
         if(rights>0)
         {
             details.Children.Add(new Border{Width=1,Height=11,Background=Fill(Line),Margin=Pad(4,0)});
@@ -237,11 +237,12 @@ sealed partial class StudioWindow
             if(m.Area==Area.Art)bits.Insert(0,Rules.Size(m.Size));else bits.Add(Rules.Size(m.Size));
         }
         if(mark&&IsMarked(m))bits.Insert(0,PictureMark(m));
+        if(m.IsVideo)bits.Insert(0,"视频");
         if(IsStarredArt&&fileDetails&&m.Owner!=null)bits.Insert(0,m.Owner.Profile.Name);
         return string.Join("  ·  ",bits);
     }
 
-    static bool HasPreview(Media m)=>m.IsImage&&m.Area is Area.Templates or Area.Art or Area.Views;
+    static bool HasPreview(Media m)=>(m.IsImage||m.IsVideo)&&m.Area is Area.Templates or Area.Art or Area.Views;
 
     // Reserve the exact size so GridView can scroll to any item before its picture is decoded.
     // Only the slots currently realized by the native panel own images and action buttons.
@@ -279,7 +280,7 @@ sealed partial class StudioWindow
                 actions.Children.Add(Tool(Glyph.Download,"导出 PSD 原件",()=>_=ExportOne(m,false)));
             }
             if(m.Area==Area.Art&&rows)actions.Children.Add(listStar=ArtStar(m));
-            if(m.Area is Area.Art or Area.Views)actions.Children.Add(edit=Tool(Glyph.Edit,"编辑图片信息",()=>_=EditInfo(m)));
+            if(m.Area is Area.Art or Area.Views)actions.Children.Add(edit=Tool(Glyph.Edit,m.IsVideo?"编辑视频信息":"编辑图片信息",()=>_=EditInfo(m)));
             if(rows&&m.Area!=Area.Templates)actions.Children.Add(LocateTool(m));
         }
         var title=Txt(heading,14,Text,true);

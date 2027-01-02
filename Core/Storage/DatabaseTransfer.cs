@@ -11,20 +11,6 @@ internal sealed partial class LibraryDatabase
             throw new IOException("发现未完成的数据库日志。请先恢复原资料库。");
     }
 
-    // The SQLite stores are closed before a physical file exchange. Do not
-    // publish under a name still belonging to another journal or WAL.
-    void CheckExchange(LibraryDatabase stage)
-    {
-        Volume.Check(Root);
-        stage.Volume.Check(stage.Root);
-        foreach(var path in new[]{FilePath,stage.FilePath})
-        {
-            CheckSideFiles(path);
-            if((File.GetAttributes(path)&(FileAttributes.Directory|FileAttributes.ReparsePoint))!=0)
-                throw new IOException("资料库文件已改变，原文件已保留。");
-        }
-    }
-
     // First launch is database-only. Other files and legacy folders are never
     // considered inputs here. A bad existing database is left for recovery.
     public static void CreateIfMissing(string root)
@@ -118,7 +104,7 @@ internal sealed partial class LibraryDatabase
         var location=Location.Read(root);
         var target=PathAt(root);
         using var hold=new LibraryLock(location);
-        if(Path.Exists(target))throw new IOException("目标文件夹已有 OC Studio.db。");
+        if(Path.Exists(target))throw new IOException("目标文件夹已有 OC_Studio.db。");
         CheckSideFiles(target);
         string work=Path.Join(root,$".oc-initial-{Guid.NewGuid():N}.tmp");
         using var stage=new LibraryDatabase(work,LibraryProtection.Basic());

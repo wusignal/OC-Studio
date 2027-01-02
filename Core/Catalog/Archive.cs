@@ -139,6 +139,7 @@ internal sealed class Media(FileInfo file, string relative, Area area, Person? o
     public bool IsView=>Area==Area.Art&&Owner!=null&&(Owner.Profile.Views??[]).Contains(NameOnDisk,StringComparer.OrdinalIgnoreCase);
     public bool InArea(Area requested)=>requested==Area.Views?IsView:Area==requested;
     public bool IsImage=>Rules.Pictures.Contains(Ext);
+    public bool IsVideo=>VideoFormats.IsVideo(NameOnDisk);
     public string Label=>Area switch {Area.Templates=>Info.Name,
         Area.Rights or Area.Other=>NameOnDisk,_=>string.IsNullOrWhiteSpace(Info.Name)?"未命名":Info.Name};
     public bool Matches(string q)=>Relative.Has(q)||Source.Has(q)||TemplatePath.Has(q)||Label.Has(q)||Info.Name.Has(q)||Info.Group.Has(q)||Info.Price.Has(q)||Info.Date.Has(q)||Info.Artist.Has(q);
@@ -198,7 +199,8 @@ internal sealed class Person
             var rel=Path.GetRelativePath(Folder,file.FullName).Replace('\\','/');
             if(rel.Equals(Rules.Config,StringComparison.OrdinalIgnoreCase)||rel.Equals(Rules.Info,StringComparison.OrdinalIgnoreCase))continue;
             var area=rel.StartsWith(Rules.Collection+"/",StringComparison.OrdinalIgnoreCase)
-                &&!rel[(Rules.Collection.Length+1)..].Contains('/')&&Rules.Pictures.Contains(file.Extension.ToLowerInvariant())?Area.Art:Area.Other;
+                &&!rel[(Rules.Collection.Length+1)..].Contains('/')&&
+                (Rules.Pictures.Contains(file.Extension.ToLowerInvariant())||VideoFormats.IsVideo(file.Name))?Area.Art:Area.Other;
             Media m=new(file,rel,area,this,database,asset);
             if(area==Area.Art)
             {
@@ -250,7 +252,7 @@ internal sealed class Person
     }
     Stream? RequirePicture(Media item)
     {
-        if(item.Owner!=this||item.Area!=Area.Art||!Files.Contains(item))throw new ArgumentException("请选择该角色的稿件。");
+        if(item.Owner!=this||item.Area!=Area.Art||!Files.Contains(item)||!item.IsImage)throw new ArgumentException("请选择该角色的图片稿件。");
         if(Database!=null){using var original=item.OpenCurrent();return null;}
         return item.OpenCurrent();
     }
@@ -319,13 +321,26 @@ internal sealed partial class Archive
     public IEnumerable<Media> All=>People.SelectMany(p=>p.Files).Concat(Templates);
 
     public DbSnapshot? Database {get;}
-    public Archive(string folder,LibraryDatabase? storage=null)
+    public Archive(string folder,LibraryDatabase? storage=null):this(folder,storage?.Load()){}
+
+    // Parse a candidate before replacing any current data. All metadata reads
+    // go through the supplied snapshot, never through the active library.
+    internal static void CheckCandidate(DbSnapshot candidate)
     {
+        var proposed=new Archive(candidate.Storage.Root,candidate);
+        if(proposed.ProviderError!=null||proposed.People.Count!=candidate.Index.People.Count||
+            proposed.People.Any(p=>p.Error!=null))
+            throw new InvalidDataException("存档中的角色或模板配置异常，未覆盖当前资料库。");
+    }
+
+    Archive(string folder,DbSnapshot? database)
+    {
+        var storage=database?.Storage;
         Root=folder;
         Volume=Location.Read(Root);
         if(storage!=null&&!Path.GetFullPath(Root).Equals(storage.Root,StringComparison.OrdinalIgnoreCase))
             throw new IOException("资料库路径不匹配。");
-        Database=storage?.Load();
+        Database=database;
         var settings=Path.Combine(Root,Rules.Characters);
         foreach(var d in CharacterFolders(settings,Database))
         {

@@ -6,6 +6,11 @@ if defined DOTNET_ROOT if exist "%DOTNET_ROOT%\dotnet.exe" set "SDK=%DOTNET_ROOT
 if not "%~1"=="" set "SDK=%~1"
 set "DOTNET_NOLOGO=1"
 set "DOTNET_CLI_TELEMETRY_OPTOUT=1"
+if not exist "Codec\OCStudio.Media.dll" (
+  echo Run bash Codec/build-media.sh in MSYS2 UCRT64 first. See README.md.
+  popd
+  exit /b 1
+)
 "%SDK%" --version || goto fail
 "%SDK%" restore OCStudio.csproj --locked-mode || goto fail
 "%SDK%" restore Tests\ArchiveChecks.csproj --locked-mode || goto fail

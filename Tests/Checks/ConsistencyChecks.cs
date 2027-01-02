@@ -5,7 +5,7 @@ using System.Text.Json.Nodes;
 internal static class ConsistencyChecks
 {
     static LibraryDatabase Open(string folder)=>new(LibraryDatabase.PathAt(folder),
-        LibraryProtection.Unlock(LibraryDatabase.Inspect(folder).Header));
+        new LibraryProtection(LibraryDatabase.Inspect(folder)));
 
     static bool Rejected<T>(Action change) where T:Exception
     {
@@ -29,8 +29,6 @@ internal static class ConsistencyChecks
         TemplateChecks.Run(root,psd,Test);
         Journals(root,Test);
         Integrity(Test);
-        Exchange(root,Test);
-        Rollback(root,Test);
         if(failed.Count>0)throw new Exception(string.Join(" | ",failed));
     }
 
@@ -228,72 +226,4 @@ internal static class ConsistencyChecks
         test(calls==3,"the cancelled progress handler is detached before reusing a connection");
     }
 
-    static void Exchange(string root,Action<bool,string> test)
-    {
-        string folder=SafeIO.Child(root,"exchange-journal",true);
-        LibraryDatabase.CreateIfMissing(folder);
-        using var store=Open(folder);
-        using var kit=new RecoveryKit();
-        string password=Guid.NewGuid().ToString("N");
-        using var target=LibraryProtection.Create(LockMode.Password,password,kit.Envelope);
-        store.BeginChange(store.Load(),target);
-        var original=File.ReadAllBytes(store.FilePath);
-        foreach(bool source in new[]{true,false})
-        {
-            string? journal=null;
-            bool rejected=Rejected<IOException>(()=>store.ProcessChange(target.Header,target,p=>{
-                if(!p.Finalizing)return;
-                string file=source?store.FilePath:Directory.EnumerateFiles(folder,"*.part",SearchOption.AllDirectories).Single();
-                journal=file+"-journal";
-                using var output=new FileStream(journal,FileMode.CreateNew,FileAccess.Write);
-                output.WriteByte(55);
-            },default));
-            test(rejected&&journal!=null&&File.ReadAllBytes(journal).SequenceEqual(new byte[]{55})&&
-                original.SequenceEqual(File.ReadAllBytes(store.FilePath)),
-                $"a late journal on the {(source?"original":"staged")} file prevents replacement");
-            if(journal!=null)File.Delete(journal);
-        }
-        store.ProcessChange(target.Header,target,_=>{},default);
-        using var after=new LibraryDatabase(store.FilePath,LibraryProtection.Unlock(LibraryDatabase.Inspect(folder).Header,password));
-        after.Verify();
-        test(after.Access.Protected&&LibraryDatabase.Inspect(folder).Job==null&&Directory.GetFileSystemEntries(folder).Length==1,
-            "a blocked exchange can resume cleanly once both journals are resolved");
-    }
-
-    static void Rollback(string root,Action<bool,string> test)
-    {
-        string dir=SafeIO.Child(root,"rollback-source-read",true);
-        LibraryDatabase.CreateIfMissing(dir);
-        using var original=Open(dir);
-        var before=original.Load();
-        before.Write(w=>w.Add(Rules.Rights+"/测试/样本.txt",new MemoryStream([1,2,3])));
-        using var kit=new RecoveryKit();
-        string password=Guid.NewGuid().ToString("N");
-        using var protect=LibraryProtection.Create(LockMode.Password,password,kit.Envelope);
-        var limit=original.Load();
-        var item=limit.Index.Files.Single();
-        const long size=989_900_000;
-        limit.Index.Files[item.Key]=item.Value with{Length=size};
-        test(AssetStream.StoredSize(size,false)<=AssetStream.MaxStoredSize&&
-            AssetStream.StoredSize(size,true)>AssetStream.MaxStoredSize&&
-            Rejected<IOException>(()=>original.BeginChange(limit,protect))&&LibraryDatabase.Inspect(dir).Job==null,
-            "preflight rejects an oversized target before recording any pending job");
-        original.BeginChange(before,protect);
-        using var stop=new CancellationTokenSource();
-        test(Rejected<OperationCanceledException>(()=>original.ProcessChange(protect.Header,protect,
-            p=>{if(p.Finalizing)stop.Cancel();},stop.Token)),"fixture stops before atomic replacement");
-        var part=Directory.EnumerateFiles(dir,"*.part",SearchOption.AllDirectories).Single();
-        var checkpoint=SHA256.HashData(File.ReadAllBytes(part));
-        using(var db=original.Connect(true))
-        using(var sql=db.CreateCommand())
-        {
-            sql.CommandText="DELETE FROM assets";
-            sql.ExecuteNonQuery();
-        }
-        using var proof=LibraryProtection.Unlock(protect.Header,password);
-        test(Rejected<InvalidDataException>(()=>original.CancelChange(protect.Header,proof))&&
-            File.Exists(part)&&checkpoint.SequenceEqual(SHA256.HashData(File.ReadAllBytes(part)))&&
-            LibraryDatabase.Inspect(dir).Job?.Id==protect.Header.Id,
-            "cancel keeps the checkpoint if the original can no longer be verified");
-    }
 }

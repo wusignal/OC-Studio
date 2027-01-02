@@ -57,13 +57,13 @@ sealed partial class StudioWindow
         var heading=Columns(0,-1,0);heading.ColumnSpacing=8;
         var filename=Txt(m.Label,16,Text,true);
         filename.IsTextSelectionEnabled=true;Tip(filename,m.Label);
-        Put(heading,Icon(Glyph.Photo,16));Put(heading,filename,1);
+        Put(heading,Icon(m.IsVideo?Glyph.Video:Glyph.Photo,16));Put(heading,filename,1);
         Put(heading,Tool(Glyph.Close,"关闭信息栏",()=>ToggleInspector()),2);
         Put(panel,heading);
         var error=Txt("",13,Alert,false,true);
         error.Visibility=Visibility.Collapsed;inlineError=error;
         AutomationProperties.SetLiveSetting(error,Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Assertive);
-        var save=Btn(Glyph.Save,"保存",()=>_=CommitInline(),true,"保存图片信息  Ctrl+S");
+        var save=Btn(Glyph.Save,"保存",()=>_=CommitInline(),true,m.IsVideo?"保存视频信息  Ctrl+S":"保存图片信息  Ctrl+S");
         var revert=Btn(Glyph.Back,"还原",DrawInspector);
         foreach(var button in new[]{save,revert})button.HorizontalAlignment=H.Stretch;
         void Changed()
@@ -130,7 +130,7 @@ sealed partial class StudioWindow
         try
         {
             var confirm=new ContentDialog{
-                XamlRoot=root.XamlRoot,RequestedTheme=root.RequestedTheme,Title="保存图片信息？",
+                XamlRoot=root.XamlRoot,RequestedTheme=root.RequestedTheme,Title=previewFiles[slide].IsVideo?"保存视频信息？":"保存图片信息？",
                 Content="对「"+previewFiles[slide].Label+"」的修改还没有保存。",
                 PrimaryButtonText="保存",SecondaryButtonText="放弃修改",CloseButtonText="取消",
                 DefaultButton=ContentDialogButton.Primary

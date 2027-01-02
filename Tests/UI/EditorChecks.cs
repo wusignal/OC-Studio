@@ -27,7 +27,7 @@ sealed class EditorFixture : IDisposable
         if(database)LibraryDatabase.Migrate(Folder,Folder);
         if(Program.View=="image-hit")
         {
-            using var store=new LibraryDatabase(LibraryDatabase.PathAt(Folder),LibraryProtection.Unlock(LibraryDatabase.Inspect(Folder).Header));
+            using var store=new LibraryDatabase(LibraryDatabase.PathAt(Folder),new LibraryProtection(LibraryDatabase.Inspect(Folder)));
             Core.Archive Read()=>new(Folder,store);
             Read().SaveProvider(null,"画室");
             var source=Path.Join(Folder,"layers.psd");

@@ -22,7 +22,7 @@ sealed partial class StudioWindow
         }
         foreach(var file in files.Take(count))
         {
-            if(file.Ext==".gif"||thumbs.TryGet(file,edge,out _))continue;
+            if(file.IsVideo||file.Ext==".gif"||thumbs.TryGet(file,edge,out _))continue;
             var task=Thumb(file,edge,token);
             firstRow[file]=(edge,task);
             _=Observe(file,task);
@@ -60,7 +60,7 @@ sealed partial class StudioWindow
                     int i=forward?last+step:first-step;
                     if(i<0||i>=view.Items.Count)break;
                     if(view.Items[i] is not FrameworkElement card||!cardActions.TryGetValue(card,out var action)||
-                        action.File is not {Area:Area.Art} m||m.Ext==".gif")continue;
+                        action.File is not {Area:Area.Art} m||m.IsVideo||m.Ext==".gif")continue;
                     int edge=rows?160:448;
                     if(!thumbs.TryGet(m,edge,out _))await Thumb(m,edge,request.Token);
                 }

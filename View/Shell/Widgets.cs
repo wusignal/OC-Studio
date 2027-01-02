@@ -20,7 +20,7 @@ namespace OCStudio;
 
 internal static class Glyph
 {
-    public const string Add="\uE710", People="\uE716",
+    public const string Add="\uE710", People="\uE716", Video="\uE714", Play="\uE768",
         Album="\uEB9F", Folder="\uE8B7", Open="\uE838", Doc="\uE8A5", Drive="\uE977", Search="\uE721",
         Refresh="\uE72C", Back="\uE72B", Left="\uE76B", Right="\uE76C", Down="\uE70D", Up="\uE70E",
         Grid="\uF0E2", List="\uE8FD", Edit="\uE70F", Delete="\uE74D", Download="\uE896",

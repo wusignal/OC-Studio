@@ -84,7 +84,7 @@ sealed partial class StudioWindow
                 PrimaryButtonStyle=(Style)Application.Current.Resources["AccentButtonStyle"]
             };
             dialog.Resources["ContentDialogMaxWidth"]=548d;
-            bool discard=false,accepted=false,submitting=false,confirmSignature=false;
+            bool discard=false,accepted=false,submitting=false;
             AutomationProperties.SetLiveSetting(problem,Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Assertive);
             void ClearMessage()
             {
@@ -101,18 +101,15 @@ sealed partial class StudioWindow
             dialogEdited=()=>{
                 if(!submitting&&problem.Visibility==Visibility.Visible)ClearMessage();
             };
-            async Task<bool> Submit(bool confirmed=false)
+            async Task<bool> Submit()
             {
                 if(submitting||accepted||closed||busy)return false;
                 ClearMessage();
                 try
                 {
-                    if(!confirmed)validate?.Invoke();
+                    validate?.Invoke();
                     if(saveDraft!=null)
                     {
-                        // One native modal at a time. Close the editor before
-                        // opening a warning, retaining the live form for Cancel.
-                        if(Signed&&!confirmed){confirmSignature=true;return true;}
                         submitting=true;
                         dialog.IsPrimaryButtonEnabled=false;
                         scroll.IsEnabled=false;
@@ -157,7 +154,7 @@ sealed partial class StudioWindow
             };
             dialog.Closing+=(_,e)=>{
                 if(submitting){e.Cancel=true;return;}
-                discard=!accepted&&!confirmSignature&&changed?.Invoke()==true;
+                discard=!accepted&&changed?.Invoke()==true;
             };
             if(validate!=null)
             {
@@ -171,15 +168,10 @@ sealed partial class StudioWindow
             {
                 while(!closed)
                 {
-                    discard=confirmSignature=false;
-                    await ShowDialog(dialog,_=>confirmSignature||discard);
+                    discard=false;
+                    await ShowDialog(dialog,_=>discard);
                     if(closed||accepted)break;
-                    if(confirmSignature)
-                    {
-                        confirmSignature=false;
-                        if(await AllowSignedChange(returnToEditor:true)&&await Submit(true))break;
-                    }
-                    else if(!discard||await Decision("放弃未保存的修改？","放弃修改",cancel:"继续编辑",returnToEditor:true))break;
+                    if(!discard||await Decision("放弃未保存的修改？","放弃修改",cancel:"继续编辑",returnToEditor:true))break;
                     // A cancelled warning or failed write always returns the
                     // original controls, including group selection and draft.
                     Fit();
@@ -233,12 +225,12 @@ sealed partial class StudioWindow
 
     sealed record PictureFields(StackPanel Content,Func<PictureInfo> Validated,Func<bool> Changed,Control Initial);
     PictureFields PictureEditor(Person owner,Area target,PictureInfo prior,Media? item,int count,
-        bool newGroup=false,Action? stateChanged=null)
+        bool newGroup=false,Action? stateChanged=null,bool hasVideo=false)
     {
         bool inline=stateChanged!=null,multiple=count>1;
         var name=Field("文件名",prior.Name,"未命名",255);
         var artist=Field("画师",prior.Artist,"画师姓名或账号",120);
-        var price=Field(multiple?"每张价格（元）":"价格（元）",prior.Price,"可留空",15);
+        var price=Field(multiple?hasVideo?"每份价格（元）":"每张价格（元）":"价格（元）",prior.Price,"可留空",15);
         var date=Field("约稿日期",prior.Date,"YYYY-MM-DD",10);
         var existing=owner.ArtGroups;
         var group=new ComboBox{HorizontalAlignment=H.Stretch,HorizontalContentAlignment=H.Stretch};
@@ -290,7 +282,7 @@ sealed partial class StudioWindow
             var info=Stack(4,file,Txt(item.Ext.TrimStart('.').ToUpperInvariant()+"  ·  "+Rules.Size(item.Size),13,Sub));
             info.VerticalAlignment=V.Center;Put(top,info,1);fields.Children.Add(top);
         }
-        else if(item==null&&multiple)fields.Children.Add(Txt($"将以下信息应用到 {count} 张{target.Title()}",14,Sub));
+        else if(item==null&&multiple)fields.Children.Add(Txt($"将以下信息应用到 {count} {(hasVideo?"份":"张")}{target.Title()}",14,Sub));
         if(inline)
         {
             fields.Children.Add(name);
@@ -329,11 +321,11 @@ sealed partial class StudioWindow
     }
 
     async Task PictureForm(Person owner,Area target,PictureInfo prior,Media? item,int count,
-        Func<PictureInfo,Task<bool>> saveDraft,bool newGroup=false)
+        Func<PictureInfo,Task<bool>> saveDraft,bool newGroup=false,bool hasVideo=false)
     {
-        var fields=PictureEditor(owner,target,prior,item,count,newGroup);
+        var fields=PictureEditor(owner,target,prior,item,count,newGroup,hasVideo:hasVideo);
         PictureInfo result=prior;
-        await Ask(item==null?"导入"+target.Title():"编辑图片信息",item==null?"确认导入":"保存",
+        await Ask(item==null?"导入"+target.Title():item.IsVideo?"编辑视频信息":"编辑图片信息",item==null?"确认导入":"保存",
             fields.Content,()=>result=fields.Validated(),fields.Changed,fields.Initial,()=>saveDraft(result));
     }
     async Task EditInfo(Media m,bool newGroup=false)
@@ -349,7 +341,8 @@ sealed partial class StudioWindow
     {
         if(m.Owner==null||info==m.Info)return Task.FromResult(true);
         bool sync=m.Owner.NeedsSync;
-        return RunJob("正在更新图片信息…",()=>m.Owner.Edit(new Dictionary<Media,PictureInfo>{{m,info}}),"图片信息已保存",
+        string title=m.IsVideo?"视频信息":"图片信息";
+        return RunJob("正在更新"+title+"…",()=>m.Owner.Edit(new Dictionary<Media,PictureInfo>{{m,info}}),title+"已保存",
             ()=>PictureChanged(m,sync),reload:false);
     }
     void PictureChanged(Media m,bool synced)

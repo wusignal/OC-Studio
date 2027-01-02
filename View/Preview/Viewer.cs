@@ -14,6 +14,7 @@ sealed partial class StudioWindow
     }
     Image? fullPhoto;
     TextBlock? zoomLabel,loadLabel;
+    StackPanel? zoomTools;
     Border? previousPhoto,nextPhoto;
     CompositeTransform photoTransform=new();
     long lastStep;
@@ -53,10 +54,11 @@ sealed partial class StudioWindow
     }
     Point? drag;
 
+    static bool CanInspect(Media item)=>item.IsImage||item.IsVideo;
     void Inspect(Media m)
     {
-        if(!m.IsImage){if(m.InDatabase)_=ExportMedia(m);else Open(m.FilePath);return;}
-        previewFiles=VisibleFiles().Where(f=>f.IsImage).ToList();
+        if(!CanInspect(m)){if(m.InDatabase)_=ExportMedia(m);else Open(m.FilePath);return;}
+        previewFiles=VisibleFiles().Where(CanInspect).ToList();
         if(!previewFiles.Contains(m))previewFiles=[m];
         outsideResults=false;slide=previewFiles.IndexOf(m);ShowSlide();
     }
@@ -66,7 +68,7 @@ sealed partial class StudioWindow
         if(animate)Depart(viewer,0,12,150);
         else if(fullPhoto!=null)fullPhoto.Source=null;
         if(viewer!=null)root.Children.Remove(viewer);
-        previousPhoto=nextPhoto=null;loadLabel=null;
+        previousPhoto=nextPhoto=null;loadLabel=null;zoomTools=null;
         viewer=null;stage=null;fullPhoto=null;zoomLabel=null;updatePreviewCaption=null;previewBack=null;
         drag=null;inspector=null;inlineFields=null;inlineError=null;infoButton=null;photoOptions=null;viewerStar=null;updateStar=null;
     }
@@ -98,7 +100,7 @@ sealed partial class StudioWindow
     {
         if(viewer==null)return;
         var current=previewFiles[slide];
-        var results=VisibleFiles().Where(m=>m.IsImage).ToList();
+        var results=VisibleFiles().Where(CanInspect).ToList();
         var index=results.IndexOf(current);
         outsideResults=index<0;
         if(outsideResults){index=Math.Min(slide,results.Count);results.Insert(index,current);}
@@ -166,7 +168,7 @@ sealed partial class StudioWindow
         {
             viewerStar=Tool(Glyph.StarOutline,"收藏稿件",()=>_=ToggleArtStar(previewFiles[slide]));
             tools.Children.Add(viewerStar);updateStar=RevealEditNear(top,viewerStar,m.Info.Starred);
-            infoButton=Btn(Glyph.Info,"图片信息",()=>ToggleInspector(),false,"查看或编辑图片信息  F2");
+            infoButton=Btn(Glyph.Info,"稿件信息",()=>ToggleInspector(),false,"查看或编辑稿件信息  F2");
             infoButton.Style=(Style)Application.Current.Resources["SubtleButtonStyle"];
             tools.Children.Add(infoButton);
         }
@@ -200,11 +202,12 @@ sealed partial class StudioWindow
         Put(stage,load);Put(stage,fullPhoto);
         stage.SizeChanged+=(_,_)=>MovePhoto();
         stage.PointerWheelChanged+=(_,e)=>{
+            if(fullPhoto?.Source==null)return;
             var p=e.GetCurrentPoint(stage);
             Zoom(Math.Pow(1.2,Math.Clamp(p.Properties.MouseWheelDelta/120d,-3,3)),p.Position);
             e.Handled=true;
         };
-        stage.DoubleTapped+=(_,e)=>{Zoom(zoom>1?0:2,e.GetPosition(stage));e.Handled=true;};
+        stage.DoubleTapped+=(_,e)=>{if(fullPhoto?.Source==null)return;Zoom(zoom>1?0:2,e.GetPosition(stage));e.Handled=true;};
         stage.PointerPressed+=(_,e)=>{
             var p=e.GetCurrentPoint(stage);
             if(p.Properties.IsLeftButtonPressed&&zoom>1)
@@ -247,7 +250,7 @@ sealed partial class StudioWindow
         bottom.BorderThickness=new(0,1,0,0);bottom.BorderBrush=Fill(Line);
         var counter=Txt("",13,Sub);Put(bottom,counter);
         zoomLabel=Txt("100%",13,Text,true);zoomLabel.Width=54;zoomLabel.TextAlignment=TextAlignment.Center;
-        Put(bottom,Row(5,Tool(Glyph.Minus,"缩小",()=>Zoom(1/1.2)),zoomLabel,Tool(Glyph.Add,"放大",()=>Zoom(1.2)),
+        Put(bottom,zoomTools=Row(5,Tool(Glyph.Minus,"缩小",()=>Zoom(1/1.2)),zoomLabel,Tool(Glyph.Add,"放大",()=>Zoom(1.2)),
             Tool(Glyph.Fit,"适应窗口  0",()=>Zoom(0))),2);
         var ext=Txt(m.Ext.TrimStart('.').ToUpperInvariant()+"  ·  "+Rules.Size(m.Size),12,Hint);
         ext.HorizontalAlignment=H.Right;Put(bottom,ext,1);
@@ -302,6 +305,14 @@ sealed partial class StudioWindow
         updatePreviewCaption?.Invoke();DrawInspector();
         if(layersOpen)_=OpenLayerPanel(m,false);
         if(alert!=null)Notice(null);
+        if(zoomTools!=null)zoomTools.Visibility=m.IsVideo?Visibility.Collapsed:Visibility.Visible;
+        if(m.IsVideo)
+        {
+            fullPhoto.Source=null;
+            loadLabel.Text="正在打开视频…";loadLabel.Visibility=Visibility.Visible;
+            _=PlayVideo(m,stage,loadLabel,viewToken.Token,rapid);
+            return;
+        }
         loadLabel.Text="正在载入图片…";
         if(thumbs.TryGet(m,0,out var quick))
         {

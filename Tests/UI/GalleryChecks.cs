@@ -9,6 +9,11 @@ sealed partial class StudioWindow
         if(test.Folder!=Program.Root||library?.Root!=test.Folder)return;
         try
         {
+            if(Environment.GetEnvironmentVariable("OC_VIDEO_FIXTURE") is {Length:>0} folder)
+            {
+                await ExerciseVideos(test,folder);
+                return;
+            }
             async Task Wait(Func<bool> ready,string name)
             {
                 for(int i=0;i<120&&!ready();i++)await Task.Delay(50);

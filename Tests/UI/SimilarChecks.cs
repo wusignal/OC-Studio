@@ -12,6 +12,7 @@ sealed partial class StudioWindow
         {
             await Task.Delay(500);
             var watch=Stopwatch.StartNew();
+            if(view!="similar-qa")EnterPerson(library!.People.MaxBy(p=>p.ArtCount)!);
             if(view=="similar-qa")
             {
                 var first=library!.People.First(p=>p.ArtCount>4);
@@ -31,7 +32,7 @@ sealed partial class StudioWindow
             }
             if(view=="similar-start")
             {
-                Invoke(FindControls<Button>(header).First(b=>AutomationProperties.GetName(b).StartsWith("检查全库相似图片")));
+                Invoke(FindControls<Button>(root).First(b=>AutomationProperties.GetName(b).StartsWith("仅检查当前设定")));
                 await Task.Delay(480);
                 Check(dialogOpen&&matching!=null&&Controls<ProgressBar>().Length==1,"start interactive scan from the real home command");
                 Invoke(Controls<Button>().First(b=>b.Content as string=="在后台继续"));
@@ -46,6 +47,7 @@ sealed partial class StudioWindow
             }
             else await ScanPictures();
             var result=similarities!;
+            if(view!="similar-qa")EnterPerson(library!.People.MaxBy(p=>p.ArtCount)!);
             if(view=="similar-qa")
             {
                 Check(HasDraft&&((TextBox)inlineFields!.Initial).Text=="相似图检测中的草稿"&&
@@ -121,7 +123,8 @@ sealed partial class StudioWindow
                             "registered overlays on both previews");
                     }
                 }
-                if(view=="similar-qa")
+                if(view!="similar-qa")EnterPerson(library!.People.MaxBy(p=>p.ArtCount)!);
+            if(view=="similar-qa")
                 {
                     Check(result.Marked.Count==10&&result.Skipped.Count==1&&result.Skipped[0].NameOnDisk=="broken.png"&&
                         result.Marked.All(m=>m.NameOnDisk!="different.png"),"ten re-encoded variants across two owners and a template");

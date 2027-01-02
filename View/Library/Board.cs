@@ -4,6 +4,7 @@ sealed partial class StudioWindow
 {
     void ShowPage(bool preserveScroll=false,double? offset=null)
     {
+        if(scanPerson!=null&&scanPerson!=person){ResetMatches(true);DrawScanStatus();}
         StopFlight();filterTimer.Stop();CancelPreviews();SyncNavigation();
         fitHeader=fitTools=null;fitGallery=null;pageBack=null;
         double previous=offset??(preserveScroll?scroller?.VerticalOffset??0:0);
@@ -79,7 +80,7 @@ sealed partial class StudioWindow
         Put(bar,heading);
         var refresh=Tool(Glyph.Refresh,"刷新资料库  F5",()=>_=Refresh());
         if(library==null){Put(bar,refresh,1);return bar;}
-        var tools=IsStarredArt||IsStarredPeople?Row(8,refresh):Row(8,SimilarButton(),refresh);
+        var tools=Row(8,refresh);
         if(IsProviders)tools.Children.Add(Btn(Glyph.Add,"新建提供商",()=>_=EditProvider(null),true));
         else if(IsPeople&&!IsStarredPeople)tools.Children.Add(Btn(Glyph.Add,"新建角色",()=>_=EditPerson(null),true));
         FitHeading(title,tools);

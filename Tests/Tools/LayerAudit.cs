@@ -5,7 +5,7 @@ internal static class LayerAudit
 {
     internal static void Check(string folder)
     {
-        using var db=new LibraryDatabase(LibraryDatabase.PathAt(folder),LibraryProtection.Unlock(LibraryDatabase.Inspect(folder).Header));
+        using var db=new LibraryDatabase(LibraryDatabase.PathAt(folder),new LibraryProtection(LibraryDatabase.Inspect(folder)));
         var library=new Archive(folder,db);
         int i=0;
         foreach(var file in library.Templates)

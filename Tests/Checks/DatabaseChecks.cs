@@ -16,53 +16,11 @@ internal static class DatabaseChecks
         }
 
         ConsistencyChecks.Run(root,psd,test);
-        SignatureChecks.Run(root,test);
         LocationChecks.Run(root,psd,pngSource,test);
         FileRemovalChecks.Run(root,psd,pngSource,test);
         var source=SafeIO.Child(root,"legacy",true);
         var output=SafeIO.Child(root,"db-test",true);
         string dbPath=LibraryDatabase.PathAt(output);
-        var location=Location.Read(output);
-        using(var started=new ManualResetEventSlim())
-        {
-            Task<WindowLease> joining;
-            using(var gate=new LibraryLock(location))
-            {
-                joining=Task.Run(()=>{started.Set();return new WindowLease(location);});
-                test(started.Wait(4000)&&!joining.Wait(80),"reader tolerates a brief registration overlap");
-            }
-            using var joined=joining.GetAwaiter().GetResult();
-            using var exclusive=joined.ReserveChange();
-            test(true,"reader can reserve after startup contention clears");
-        }
-        var empty=SafeIO.Child(root,"simultaneous-open",true);
-        Parallel.For(0,6,_=>LibraryDatabase.CreateIfMissing(empty));
-        using(var check=new LibraryDatabase(LibraryDatabase.PathAt(empty),LibraryProtection.Unlock(LibraryDatabase.Inspect(empty).Header)))
-        {
-            check.Verify();
-            test(check.Load().Index.Files.Count==0&&Directory.EnumerateFileSystemEntries(empty).Count()==1,
-                "six simultaneous first opens share a single valid empty database");
-        }
-        using(var first=new WindowLease(location))
-        {
-            using(var second=new WindowLease(location))
-            {
-                Reject<IOException>(()=>first.ReserveChange(),"another open window prevents changing protection");
-                Reject<IOException>(()=>second.ReserveChange(),"rejected transition keeps both readers registered");
-            }
-            using(first.ReserveChange())
-            {
-                Reject<IOException>(()=>new WindowLease(location),"second window stays out during credential setup");
-                using var elsewhere=new WindowLease(Location.Read(source));
-                using var other=elsewhere.ReserveChange();
-                test(true,"another folder can independently change its protection");
-            }
-            using var again=new WindowLease(location);
-            Reject<IOException>(()=>first.ReserveChange(),"cancelling setup allows another window to join");
-        }
-        using(var resumed=new WindowLease(location))
-        using(resumed.ReserveChange())
-            test(Directory.GetFileSystemEntries(output).Length==0,"window leases leave no lock file after closing");
         var folder=new Archive(source).CreatePerson(new Profile("临时星盘",Avatar:"00001.PSD",Views:["00001.PSD"]));
         var originals=Path.Join(folder,Rules.Collection);
         string tagged=Path.Join(originals,"00001.PSD");
@@ -90,7 +48,7 @@ internal static class DatabaseChecks
         LibraryDatabase.Migrate(source,output);
         test(Directory.GetFileSystemEntries(output).Length==1&&File.Exists(dbPath),"migrate into a single DB");
         Reject<IOException>(()=>LibraryDatabase.Migrate(source,output),"normal migration cannot overwrite a DB");
-        LibraryDatabase Open(string password="")=>new(dbPath,LibraryProtection.Unlock(LibraryDatabase.Inspect(output).Header,password));
+        LibraryDatabase Open()=>new(dbPath,new LibraryProtection(LibraryDatabase.Inspect(output)));
         var db=Open();
         var arch=new Archive(output,db);
         test(arch.People.Count==1&&arch.People[0].Avatar?.IsView==true&&arch.Templates[0].Source=="原画坊"&&arch.All.Count()==4,
@@ -159,205 +117,37 @@ internal static class DatabaseChecks
         using(var file=SafeIO.Read(rebuilt.All.Single(m=>m.NameOnDisk=="未命名.psd").FilePath))
             test(DownloadZone.Read(file)==expectedZone,"full export preserves Windows source zone");
         test(rebuilt.People.Count==2&&rebuilt.Templates.Count==2&&rebuilt.All.Count()==total,"complete database to directory round trip");
-        using var kit=new RecoveryKit();
-        var code=kit.Reveal();
-        test(code==kit.Reveal()&&code==kit.TakeOnce(),"dismiss warning and reveal the very same recovery value");
-        test(code.Length==55&&code.Split('-') is { Length:8 } groups&&groups.All(g=>g.Length==6&&g.All(char.IsAsciiDigit)&&
-            int.Parse(g)<=720885&&int.Parse(g)%11==0),"eight groups of six with validated checksum and upper bound");
-        test(RecoveryKit.Normalize(code.Replace("-",""))==code&&RecoveryKit.Normalize(code.Replace('-',' '))==code,
-            "accept separated and compact recovery formats");
-        test(RecoveryKit.Normalize("00000000000")=="00000000000","retain 11-digit compatibility");
-        Reject<ArgumentException>(()=>RecoveryKit.Normalize("720896"+code[6..]),"reject recovery group outside allowed range");
-        Reject<ArgumentException>(()=>RecoveryKit.Normalize("000001"+code[6..]),"reject incorrect numerical group checksum");
-        Reject<ArgumentException>(()=>RecoveryKit.Normalize("000000:"+code[7..]),"reject malformed separators");
-        Reject<InvalidOperationException>(()=>kit.TakeOnce(),"never display a recovery code a second time");
-        string pw=Convert.ToBase64String(RandomNumberGenerator.GetBytes(28))+"中文";
-        var enc=LibraryProtection.Create(LockMode.Password,pw,kit.Envelope);
-        var locked=enc.Header;
-        CheckFailures(db,output,enc,pw,test);
-        db.BeginChange(db.Load(),enc);
-        Reject<IOException>(()=>db.Load(),"pending change locks normal library access");
-        Reject<UnauthorizedAccessException>(()=>LibraryProtection.Unlock(locked,pw+"wrong"),"wrong password denied");
-        using(var halt=new CancellationTokenSource())
-            Reject<OperationCanceledException>(()=>db.ProcessChange(locked,enc,p=>{if(p.Done==2)halt.Cancel();},halt.Token),
-                "interrupt after two committed assets");
-        db.Dispose();enc.Dispose();db=Open();
-        test(LibraryDatabase.Inspect(output).Job!.Id==locked.Id,"pending marker persists across process boundary");
-        using(var bad=LibraryProtection.Basic())
-            Reject<UnauthorizedAccessException>(()=>db.CancelChange(locked,bad),"cannot cancel with a baseline key");
-        using(var good=LibraryProtection.Unlock(locked,pw))
-            db.CancelChange(locked,good);
-        InspectData(db);
-        test(Directory.GetFiles(output).Length==1,"verified cancel removes only task staging files");
-        using(var go=LibraryProtection.Unlock(locked,pw))
+        var plain=db.ExportPlain(db.Load(),root,default);
+        var target=SafeIO.Child(root,"restore-db",true);
+        LibraryDatabase.CreateIfMissing(target);
+        using var copy=new LibraryDatabase(LibraryDatabase.PathAt(target),new LibraryProtection(LibraryDatabase.Inspect(target)));
+        copy.ImportDatabase(copy.Load(),plain,default);
+        var restored=new Archive(target,copy);
+        test(restored.All.Count()==total&&restored.People.Count==2,"portable database import");
+        var baseline=copy.Load();
+        using(var edit=new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder{
+            DataSource=plain,Pooling=false}.ToString()))
         {
-            db.BeginChange(db.Load(),go);
-            using var halt=new CancellationTokenSource();
-            Reject<OperationCanceledException>(()=>db.ProcessChange(locked,go,p=>{if(p.Done>=3)halt.Cancel();},halt.Token),
-                "interrupt before resume");
+            void Sql(string sql)
+            {
+                edit.Open();
+                using var command=edit.CreateCommand();
+                command.CommandText=sql;
+                command.ExecuteNonQuery();
+                edit.Close();
+            }
+            Sql("UPDATE assets SET path=path||'.x'");
+            Reject<InvalidDataException>(()=>copy.ImportDatabase(baseline,plain,default),"reject mismatched path mapping before replacement");
+            Sql("UPDATE assets SET path=substr(path,1,length(path)-2)");
+            Sql("UPDATE assets SET payload=zeroblob(length(payload)) WHERE id=(SELECT max(id) FROM assets WHERE length(payload)>0)");
+            Reject<InvalidDataException>(()=>copy.ImportDatabase(baseline,plain,default),"bad payload rolls back all asset writes");
+            Sql("DELETE FROM assets; UPDATE library SET catalog='{}'");
+            Reject<InvalidDataException>(()=>copy.ImportDatabase(baseline,plain,default),"incomplete JSON cannot erase a library");
+            baseline.Check();
+            copy.Verify();
         }
-        db.Dispose();db=Open();
-        using(var go=LibraryProtection.Unlock(db.LatestTarget(locked),pw))
-        {
-            int checkedCount=0;
-            db.ProcessChange(locked,go,p=>{if(p.Text.Contains("已完成"))checkedCount++;},default);
-            test(checkedCount==3,"resume checks all three completed BLOBs");
-        }
-        db.Dispose();db=Open(pw);InspectData(db);
-        test(db.Access.Protected&&LibraryDatabase.Inspect(output).Job==null,"atomic switch finalizes protection");
-        raw=File.ReadAllBytes(dbPath);
-        test(!raw.AsSpan().ContainsSequence(Encoding.UTF8.GetBytes(code))&&!raw.AsSpan().ContainsSequence(Encoding.UTF8.GetBytes(pw)),
-            "no stored password or recovery digits");
-        Reject<CryptographicException>(()=>RecoveryKit.Open(locked,(code.StartsWith("000000")?"000011":"000000")+code[6..]),"wrong recovery code denied");
-        db.Dispose();db=new LibraryDatabase(dbPath,RecoveryKit.Open(locked,code));InspectData(db);
-        using(var restore=LibraryProtection.Basic())
-        {
-            db.BeginChange(db.Load(),restore);
-            db.ProcessChange(restore.Header,restore,_=>{},default);
-        }
-        db.Dispose();db=Open();InspectData(db);
-        test(!db.Access.Protected,"remove extra layer with recovery access");
-        test(new Archive(output,db).All.Single(m=>m.NameOnDisk=="00001.PSD").Zone==expectedZone,
-            "zone survives interrupted, resumed and removed protection");
-        SimulateCard(db,output,kit,code,test);
+        copy.ImportDatabase(baseline,db.FilePath,default);
+        test(new Archive(target,copy).All.Count()==total,"restore built-in-key working database");
         db.Dispose();
-    }
-
-    static void CheckFailures(LibraryDatabase db,string output,LibraryProtection target,string password,Action<bool,string> test)
-    {
-        // Test-only files generated under the private regression directory.
-        var header=target.Header;
-        var before=db.Load();
-        using(var alreadyClosed=new LibraryDatabase(db.FilePath,LibraryProtection.Unlock(db.Access.Header)))
-        {
-            alreadyClosed.Dispose();
-            bool stopped=false;
-            try{alreadyClosed.Load();}catch(ObjectDisposedException){stopped=true;}
-            test(stopped&&!alreadyClosed.Access.CanReadAll,"disposed session is unusable");
-        }
-        db.BeginChange(before,target);
-        using var cancel=new CancellationTokenSource();
-        bool reachedCommit=false;
-        try
-        {
-            db.ProcessChange(header,target,step=>{
-                if(step.Finalizing){reachedCommit=true;cancel.Cancel();}
-            },cancel.Token);
-            throw new InvalidOperationException("Unexpected final replacement.");
-        }
-        catch(OperationCanceledException) when(cancel.IsCancellationRequested){}
-        test(reachedCommit&&LibraryDatabase.Inspect(output).Header.Id==db.Access.Header.Id,
-            "cancellation during final verification leaves active file unchanged");
-        db.Verify(allowJob:true);
-        test(db.Load(allowJob:true).Revision==before.Revision,"incomplete transfer keeps source revision");
-
-        var part=Directory.GetFiles(output,".oc-lock-*.part",SearchOption.AllDirectories).Single();
-        const FileAttributes hidden=FileAttributes.Hidden|FileAttributes.System;
-        test((File.GetAttributes(part)&hidden)==hidden&&(File.GetAttributes(Path.GetDirectoryName(part)!)&hidden)==hidden,
-            "work file and journal directory are both hidden and system");
-        test((File.GetAttributes(db.FilePath)&hidden)==0,"active DB keeps its original visibility");
-        using(var connection=new Microsoft.Data.Sqlite.SqliteConnection(
-            new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder{DataSource=part,Pooling=false,
-                Mode=Microsoft.Data.Sqlite.SqliteOpenMode.ReadWrite}.ToString()))
-        {
-            connection.Open();
-            using var cmd=connection.CreateCommand();
-            cmd.CommandText="UPDATE steps SET digest=zeroblob(32) WHERE source=(SELECT min(source) FROM steps)";
-            test(cmd.ExecuteNonQuery()==1,"prepare damaged checkpoint fixture");
-        }
-        bool refused=false;
-        try{db.ProcessChange(header,target,_=>{},default);}
-        catch(InvalidDataException){refused=true;}
-        test(refused&&LibraryDatabase.Inspect(output).Job?.Id==header.Id,"corrupt checkpoint cannot replace original DB");
-        using(var proof=LibraryProtection.Unlock(header,password))
-            test(!db.CancelChange(header,proof),"authenticated rollback after damaged checkpoint");
-        db.Verify();
-
-        db.BeginChange(db.Load(),target);
-        using var stop=new CancellationTokenSource();
-        try{db.ProcessChange(header,target,_=>{},stop.Token,()=>stop.Cancel());}
-        catch(OperationCanceledException) when(stop.IsCancellationRequested){}
-        test(stop.IsCancellationRequested&&File.Exists(part),"interrupt between chunks");
-        using(var edit=File.Open(part,FileMode.Open,FileAccess.Write,FileShare.None))edit.Write(new byte[120]);
-        var check=SHA256.HashData(File.ReadAllBytes(part));
-        bool removed=false;
-        using(var proof=LibraryProtection.Unlock(header,password))
-        {
-            try{db.CancelChange(header,proof);}
-            catch(Exception ex) when(ex is IOException or InvalidDataException or Microsoft.Data.Sqlite.SqliteException){removed=true;}
-            test(removed&&LibraryDatabase.Inspect(output).Job!=null,"ordinary cancellation refuses unknown temporary file");
-            db.Verify(allowJob:true);
-            test(db.CancelChange(header,proof,true),"confirmed rollback leaves unidentified partial file in place");
-        }
-        test(check.SequenceEqual(SHA256.HashData(File.ReadAllBytes(part)))&&db.Load().Revision==before.Revision,
-            "quarantined partial and original verified");
-        File.Delete(part);
-    }
-
-    static void SimulateCard(LibraryDatabase db,string output,RecoveryKit kit,string digits,Action<bool,string> test)
-    {
-        // Software stand-in for the token boundary only. No physical device access.
-        using var card=ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
-        var pub=card.ExportSubjectPublicKeyInfo();
-        int checks=0;
-        byte[] Agree(byte[] bytes)
-        {
-            using var peer=ECDiffieHellman.Create();peer.ImportSubjectPublicKeyInfo(bytes,out _);
-            return card.DeriveRawSecretAgreement(peer.PublicKey);
-        }
-        LibraryProtection Access(LockHeader h,bool create=false)=>PivProtection.Bind(h,pub,create,
-            ()=>checks++,_=>throw new InvalidOperationException(),Agree);
-        using var first=Access(LockHeader.New(LockMode.YubiKey) with{RecoveryPublic=kit.Envelope},true);
-        var start=first.Header;
-        db.BeginChange(db.Load(),first);
-        using var halt=new CancellationTokenSource();
-        try{db.ProcessChange(start,first,p=>{if(p.Done>=2)halt.Cancel();},halt.Token);}
-        catch(OperationCanceledException){}
-        using var resumed=PivProtection.ContinueWithPublicKey(db.LatestTarget(start));
-        test(checks==1&&!resumed.CanReadAll,"public-only resume needs no private operation and cannot read prior segments");
-        using(var interrupted=new CancellationTokenSource())
-        {
-            try{db.ProcessChange(start,resumed,_=>interrupted.Cancel(),interrupted.Token);}
-            catch(OperationCanceledException){}
-            test(db.LatestTarget(start).Segments.Length==start.Segments.Length,"no new reading-only segment after immediate interruption");
-        }
-        // Simulate a media fault after the last commit, before the final
-        // verification. Work only on the disposable test store's checkpoint.
-        var part=Directory.GetFiles(output,".oc-lock-*.part",SearchOption.AllDirectories).Single();
-        using var checkDb=new Microsoft.Data.Sqlite.SqliteConnection(
-            new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder{DataSource=part,Pooling=false,
-                Mode=Microsoft.Data.Sqlite.SqliteOpenMode.ReadWrite}.ToString());
-        byte[]? saved=null;
-        bool detected=false;
-        try
-        {
-            db.ProcessChange(start,resumed,step=>{
-                if(step.Text!="正在核对资料和文件索引")return;
-                checkDb.Open();
-                using var cmd=checkDb.CreateCommand();
-                cmd.CommandText="SELECT payload FROM assets WHERE length(payload)>0 ORDER BY id LIMIT 1";
-                saved=(byte[])cmd.ExecuteScalar()!;
-                cmd.CommandText="UPDATE assets SET payload=zeroblob(length(payload)) WHERE id=(SELECT min(id) FROM assets WHERE length(payload)>0)";
-                test(saved.Length>0&&cmd.ExecuteNonQuery()==1,"simulate a post-commit fault in an earlier segment");
-                checkDb.Close();
-            },default);
-        }
-        catch(InvalidDataException) when(saved!=null){detected=true;}
-        test(detected&&LibraryDatabase.Inspect(output).Job?.Id==start.Id,"public-only final verification refuses damaged media");
-        db.Verify(allowJob:true);
-        checkDb.Open();
-        using(var cmd=checkDb.CreateCommand())
-        {
-            cmd.CommandText="UPDATE assets SET payload=$saved WHERE id=(SELECT min(id) FROM assets WHERE length(payload)>0)";
-            cmd.Parameters.AddWithValue("$saved",saved!);
-            test(cmd.ExecuteNonQuery()==1,"restore original bytes in the disposable fixture");
-        }
-        checkDb.Close();
-        db.ProcessChange(start,resumed,_=>{},default);
-        var ready=LibraryDatabase.Inspect(output);
-        string path=LibraryDatabase.PathAt(output);
-        using(var viaCard=new LibraryDatabase(path,Access(ready.Header)))viaCard.Verify();
-        using(var viaRescue=new LibraryDatabase(path,RecoveryKit.Open(ready.Header,digits)))viaRescue.Verify();
-        test(ready.Header.Segments.Length==2&&ready.Job==null&&checks==3,"card and recovery path read all segments after interruption");
     }
 }

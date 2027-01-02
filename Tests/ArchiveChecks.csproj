@@ -1,17 +1,14 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
-    <OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType><TargetFramework>net10.0-windows10.0.26100.0</TargetFramework><TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
     <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Content Include="..\Codec\OCStudio.Media.dll" Link="OCStudio.Media.dll" CopyToOutputDirectory="PreserveNewest" />
     <Compile Remove="UI\**\*.cs" />
     <Compile Include="..\Core\**\*.cs" />
-    <Compile Include="..\View\Protection\RecoveryClipboard.cs" />
     <Compile Include="..\View\Shell\AdaptiveLayout.cs" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
-    <PackageReference Include="Yubico.YubiKey" Version="1.18.3" />
-    <PackageReference Include="ZstdSharp.Port" Version="0.8.8" />
-    <EmbeddedResource Include="..\Codec\ffmpeg.exe.zst" LogicalName="OCStudio.ffmpeg.zst" />
   </ItemGroup>
 </Project>
